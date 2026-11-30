@@ -1,0 +1,215 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Xml;
+using System.Xml.Serialization;
+
+namespace DeskForma
+{
+    public enum Kind { Clock, Folder, Tasks, Focus, Note, Calendar }
+
+    public static class Catalog
+    {
+        public static readonly string[] Names = { "时钟", "大文件夹", "待办事项", "专注计时", "便签", "日历" };
+        public static readonly string[] Symbols = { "\uE917", "\uE8B7", "\uE9D5", "\uE916", "\uE70B", "\uE787" };
+        public static string Name(Kind kind) { return Names[(int)kind]; }
+        public static string Symbol(Kind kind) { return Symbols[(int)kind]; }
+    }
+
+    public class Entry
+    {
+        public string Name = "", Target = "";
+        public Entry() {}
+        public Entry(string name, string target) { Name = name; Target = target; }
+    }
+    public class Tile
+    {
+        public Kind Kind;
+        public string Title = "", Note = "";
+        public List<Entry> Entries = new List<Entry>();
+        public double X, Y, Width = 264, Height = 208;
+        public bool Locked, Alternate;
+        public int Opacity = 96;
+        public void Include(string target)
+        {
+            if(String.IsNullOrWhiteSpace(target) || Entries.Any(e=>String.Equals(e.Target,target,StringComparison.OrdinalIgnoreCase))) return;
+            var name=Launcher.Web(target) ? new Uri(target).Host : Path.GetFileName(target.TrimEnd('\\','/'));
+            if(String.Equals(Path.GetExtension(name),".lnk",StringComparison.OrdinalIgnoreCase)) name=Path.GetFileNameWithoutExtension(name);
+            Entries.Add(new Entry(String.IsNullOrEmpty(name) ? target : name,target));
+        }
+        public Tile Copy()
+        {
+            var copy = (Tile)MemberwiseClone();
+            copy.Entries = Entries.Select(e => new Entry(e.Name, e.Target)).ToList();
+            return copy;
+        }
+        public static Tile New(Kind kind, double x, double y)
+        {
+            return new Tile { Kind = kind, Title = Catalog.Name(kind), X = x, Y = y };
+        }
+    }
+    public class Layout
+    {
+        public string Name = "", Monitor = "";
+        public List<Tile> Tiles = new List<Tile>();
+        public Layout Copy(string name)
+        {
+            return new Layout { Name = name, Monitor = Monitor, Tiles = Tiles.Select(w => w.Copy()).ToList() };
+        }
+    }
+    public class Todo
+    {
+        public string Id = Guid.NewGuid().ToString("N"), Text = "";
+        public bool Done;
+        public DateTime Completed, Due;
+    }
+    public class Agenda
+    {
+        public DateTime Day;
+        public string Text = "";
+        // Negative minutes denote an all-day event, including data from the first schema.
+        public int Minute = -1, Lead = -1;
+        public bool Notified;
+        [XmlIgnore] public DateTime AlertUtc
+        {
+            get { return Day.Date.AddMinutes(Math.Max(0,Minute)).AddMinutes(-Math.Max(0,Lead)).ToUniversalTime(); }
+        }
+    }
+    public class Session
+    {
+        public DateTime EndUtc;
+        public int Seconds;
+        public string TaskId = "", TaskName = "";
+    }
+    public class FocusState
+    {
+        public int Minutes = 25, RestMinutes = 5, Remaining = 1500;
+        public bool Rest;
+        public string TaskId = "";
+        public DateTime EndUtc;
+        public bool Running { get { return EndUtc != DateTime.MinValue; } }
+        public int SecondsLeft(DateTime utc)
+        {
+            return Running ? Math.Max(0, (int)Math.Ceiling((EndUtc - utc).TotalSeconds)) : Remaining;
+        }
+        public void Toggle(DateTime utc)
+        {
+            if (Running) { Remaining = SecondsLeft(utc); EndUtc = DateTime.MinValue; }
+            else EndUtc = utc.AddSeconds(Remaining);
+        }
+        public void Reset()
+        {
+            EndUtc = DateTime.MinValue;
+            Remaining = 60 * (Rest ? RestMinutes : Minutes);
+        }
+    }
+
+    public class Workspace
+    {
+        public int Version = 1, Active;
+        public bool Muted;
+        public List<Layout> Layouts = new List<Layout>();
+        public List<Todo> Tasks = new List<Todo>();
+        public List<Agenda> Events = new List<Agenda>();
+        public List<Session> Sessions = new List<Session>();
+        public FocusState Focus = new FocusState();
+        [XmlIgnore] public Layout Current { get { return Layouts[Active]; } }
+        public List<Agenda> TakeReminders(DateTime utc)
+        {
+            var due = Events.Where(e => !e.Notified && e.Lead >= 0 && e.AlertUtc <= utc).ToList();
+            foreach (var item in due) item.Notified = true;
+            return due;
+        }
+        public bool FinishFocus(DateTime utc)
+        {
+            if (!Focus.Running || Focus.SecondsLeft(utc) > 0) return false;
+            if (!Focus.Rest)
+            {
+                var task = Tasks.FirstOrDefault(t => t.Id == Focus.TaskId);
+                Sessions.Add(new Session { EndUtc = Focus.EndUtc, Seconds = Focus.Minutes * 60,
+                    TaskId = Focus.TaskId, TaskName = task == null ? "" : task.Text });
+            }
+            Focus.Rest = !Focus.Rest;
+            Focus.Reset();
+            return true;
+        }
+        public static Workspace FirstRun()
+        {
+            var state = new Workspace();
+            var layout = new Layout { Name = "日常桌面" };
+            var clock = Tile.New(Kind.Clock, 0, 0);
+            var tasks = Tile.New(Kind.Tasks, 280, 0);
+            var folder = Tile.New(Kind.Folder, 560, 0);
+            folder.Title = "常用工具";
+            folder.Entries.Add(new Entry("资源管理器", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")));
+            folder.Entries.Add(new Entry("记事本", Path.Combine(Environment.SystemDirectory, "notepad.exe")));
+            folder.Entries.Add(new Entry("计算器", Path.Combine(Environment.SystemDirectory, "calc.exe")));
+            folder.Entries.Add(new Entry("文档", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)));
+            var focus = Tile.New(Kind.Focus, 0, 224);
+            var note = Tile.New(Kind.Note, 280, 224);
+            var calendar = Tile.New(Kind.Calendar, 560, 224);
+            layout.Tiles.AddRange(new[] { clock, tasks, folder, focus, note, calendar });
+            state.Layouts.Add(layout);
+            var quiet = new Layout { Name = "极简桌面" };
+            quiet.Tiles.Add(Tile.New(Kind.Clock, 560, 0));
+            state.Layouts.Add(quiet);
+            return state;
+        }
+    }
+    public class StateStore
+    {
+        static readonly XmlSerializer Serializer = new XmlSerializer(typeof(Workspace));
+        readonly string path;
+        public string Notice = "";
+        bool recovered;
+        public StateStore(string folder) { path = Path.Combine(folder, "workspace.xml"); }
+        Workspace Read(string file)
+        {
+            using (var xml = XmlReader.Create(file, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
+            {
+                var state = (Workspace)Serializer.Deserialize(xml);
+                if (state.Version != 1) throw new NotSupportedException("此数据版本需要更新的 DeskForma。");
+                if (state.Layouts.Count == 0 || state.Active < 0 || state.Active >= state.Layouts.Count)
+                    throw new InvalidDataException("布局索引无效。");
+                return state;
+            }
+        }
+        public Workspace Load()
+        {
+            if (File.Exists(path))
+            {
+                try { return Read(path); }
+                catch (NotSupportedException) { throw; }
+                catch (InvalidOperationException) { recovered = true; }
+                catch (InvalidDataException) { recovered = true; }
+                catch (XmlException) { recovered = true; }
+            }
+            if (File.Exists(path + ".bak"))
+            {
+                var backup = Read(path + ".bak");
+                Notice = "已从上一次的本地备份恢复桌面。";
+                return backup;
+            }
+            if (recovered) Notice = "数据文件无法读取。原文件会保存在数据目录，已打开初始布局。";
+            return Workspace.FirstRun();
+        }
+        public void Save(Workspace state)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string temp = path + ".tmp";
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                Serializer.Serialize(stream, state);
+                stream.Flush(true);
+            }
+            if (File.Exists(path))
+            {
+                string backup = recovered ? path + ".damaged-" + Guid.NewGuid().ToString("N") : path + ".bak";
+                File.Replace(temp, path, backup);
+            }
+            else File.Move(temp, path);
+            recovered = false;
+        }
+    }
+}
