@@ -32,7 +32,7 @@ namespace DeskForma
                 State.Focus.TaskId=task.Id;Mutated(Kind.Focus);
             });
             V.Item(menu,"删除任务…",() => {
-                if(MessageBox.Show(task.Text,"删除任务？",MessageBoxButton.OKCancel)!=MessageBoxResult.OK) return;
+                if(!V.Confirm("删除任务",task.Text,"删除")) return;
                 if(State.Focus.TaskId==task.Id) State.Focus.TaskId="";
                 State.Tasks.Remove(task);Mutated(Kind.Tasks);Refresh(Kind.Focus);Refresh(Kind.Calendar);
             });
@@ -61,13 +61,13 @@ namespace DeskForma
                     var item=ev;
                     var row=new DockPanel {Margin=new Thickness(0,4,0,4)};
                     var del=V.ActionIcon("\uE711","删除日程",V.Ink,() => {
-                        if(MessageBox.Show(item.Text,"删除日程？",MessageBoxButton.OKCancel)==MessageBoxResult.OK)
+                        if(V.Confirm("删除日程",item.Text,"删除"))
                         {State.Events.Remove(item);Changed();refresh();}
                     });DockPanel.SetDock(del,Dock.Right);row.Children.Add(del);
                     string when=ev.Minute<0 ? "全天" : String.Format("{0:00}:{1:00}",ev.Minute/60,ev.Minute%60);
                     row.Children.Add(V.Button(V.Text(when+"   "+ev.Text,14,V.Ink),() => {
                         if(EditEvent(item)) {Changed();Pulse();refresh();}
-                    },"编辑日程","#E4EAD9"));rows.Children.Add(row);
+                    },"编辑日程",V.Quiet));rows.Children.Add(row);
                 }
             };
             body.Children.Add(V.LineButton("＋ 添加日程",() => {
@@ -80,16 +80,18 @@ namespace DeskForma
             StackPanel panel;var win=V.Dialog("日程详情",380,410,out panel);
             var name=V.Input(item.Text);
             var time=V.Input(item.Minute<0 ? "" : String.Format("{0:00}:{1:00}",item.Minute/60,item.Minute%60));
-            panel.Children.Add(V.Text("日程名称",13,V.Soft));panel.Children.Add(name);
-            panel.Children.Add(V.Text("开始时间（HH:mm，留空为全天）",13,V.Soft));panel.Children.Add(time);
-            var reminder=new ComboBox {MinHeight=30,Margin=new Thickness(0,4,0,8)};
+            V.Field(panel,"日程名称",name);
+            V.Field(panel,"开始时间（HH:mm，留空为全天）",time);
+            var reminder=V.Select("系统通知");
             foreach(var lead in new[]{-1,0,5,15,30})
             {
                 var option=new ComboBoxItem {Tag=lead,Content=lead<0 ? "关闭提醒" : lead==0 ? "开始时提醒" : "提前 "+lead+" 分钟"};
                 reminder.Items.Add(option);if(lead==item.Lead) reminder.SelectedItem=option;
             }
-            panel.Children.Add(V.Text("系统通知",13,V.Soft));panel.Children.Add(reminder);
-            panel.Children.Add(V.LineButton("保存日程",() => {
+            V.Field(panel,"系统通知",reminder);
+            var actions=V.Actions();panel.Children.Add(actions);
+            actions.Children.Add(V.FormButton("取消",win.Close,false));
+            actions.Children.Add(V.FormButton("保存日程",() => {
                 if(String.IsNullOrWhiteSpace(name.Text)) {name.Focus();return;}
                 TimeSpan start;
                 string value=time.Text.Trim();int minute=-1;
@@ -104,7 +106,7 @@ namespace DeskForma
                 if(minute<0 && lead>=0) {MessageBox.Show("请先填写提醒对应的开始时间。","日程详情");return;}
                 if(minute!=item.Minute || lead!=item.Lead) item.Notified=false;
                 item.Text=name.Text.Trim();item.Minute=minute;item.Lead=lead;win.DialogResult=true;
-            }));
+            },true));
             return win.ShowDialog()==true;
         }
         public void FocusSettings()
@@ -113,16 +115,17 @@ namespace DeskForma
             var focus=State.Focus;
             var mins=V.Input(focus.Minutes.ToString());
             var rest=V.Input(focus.RestMinutes.ToString());
-            body.Children.Add(V.Text("专注时长（分钟）",13,V.Soft));body.Children.Add(mins);
-            body.Children.Add(V.Text("休息时长（分钟）",13,V.Soft));body.Children.Add(rest);
-            body.Children.Add(V.Text("关联任务",13,V.Soft));
-            var tasks=new ComboBox {Margin=new Thickness(0,4,0,8),MinHeight=30};
+            V.Field(body,"专注时长（分钟）",mins);
+            V.Field(body,"休息时长（分钟）",rest);
+            var tasks=V.Select("关联任务");
             tasks.Items.Add(new ComboBoxItem {Content="自由专注",Tag=""});
             foreach(var t in State.Tasks.Where(t=>!t.Done || t.Id==focus.TaskId)) tasks.Items.Add(new ComboBoxItem {Content=t.Text,Tag=t.Id});
             tasks.SelectedIndex=0;
             foreach(ComboBoxItem item in tasks.Items) if((string)item.Tag==focus.TaskId) tasks.SelectedItem=item;
-            body.Children.Add(tasks);
-            body.Children.Add(V.LineButton("保存设置",() => {
+            V.Field(body,"关联任务",tasks);
+            var actions=V.Actions();body.Children.Add(actions);
+            actions.Children.Add(V.FormButton("专注记录",FocusHistory,false));
+            actions.Children.Add(V.FormButton("保存设置",() => {
                 int m,r;
                 if(!int.TryParse(mins.Text,out m) || !int.TryParse(rest.Text,out r) || m<1 || m>180 || r<1 || r>60)
                 {MessageBox.Show("专注时长可设为 1–180 分钟，休息可设为 1–60 分钟。","专注设置");return;}
@@ -130,12 +133,12 @@ namespace DeskForma
                 if(m!=focus.Minutes || r!=focus.RestMinutes || task!=focus.TaskId)
                 {
                     if((focus.Running || focus.Remaining!=(focus.Rest ? focus.RestMinutes : focus.Minutes)*60)
-                       && MessageBox.Show("保存新设置会重置本轮计时，继续吗？","专注设置",MessageBoxButton.OKCancel)!=MessageBoxResult.OK) return;
+                       && !V.Confirm("重置本轮计时","保存新设置会重置本轮计时。","重置并保存")) return;
                     focus.Minutes=m;focus.RestMinutes=r;focus.TaskId=task;focus.Reset();Mutated(Kind.Focus);Pulse();
                 }
                 win.Close();
-            }));
-            body.Children.Add(V.LineButton("查看专注记录",FocusHistory));win.ShowDialog();
+            },true));
+            win.ShowDialog();
         }
         public void FocusHistory()
         {

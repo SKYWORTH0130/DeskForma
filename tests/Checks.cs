@@ -49,7 +49,9 @@ namespace DeskForma
         {
             var store=new StateStore(folder);var s=store.Load();
             Check(s.Current.Tiles.Select(t=>t.Kind).Distinct().Count()==6,"Six built-in widget types");
+            s.Current.Gap=24;s.Current.FreePlacement=true;
             var copy=s.Current.Copy("Test");var folderCopy=copy.Tiles.Single(t=>t.Kind==Kind.Folder);
+            Check(copy.Gap==24 && copy.FreePlacement,"Duplicated layouts retain alignment preferences");
             folderCopy.Entries[0].Name="Changed";copy.Tiles[0].X=123;
             Check(s.Current.Tiles[0].X!=123 && s.Current.Tiles.Single(t=>t.Kind==Kind.Folder).Entries[0].Name!="Changed","Layout copies are independent");
             s.Tasks.Add(new Todo {Text="准备提案"}); s.Focus.TaskId=s.Tasks[0].Id;
@@ -57,6 +59,7 @@ namespace DeskForma
             s.Focus.Toggle(utc);s.Focus.Toggle(utc.AddMinutes(3));Check(s.Focus.Remaining==1320 && !s.Focus.Running,"Pause uses elapsed wall time");
             s.Focus.Toggle(utc.AddHours(1));store.Save(s);
             var restored=store.Load();Check(restored.Focus.SecondsLeft(utc.AddHours(1).AddMinutes(2))==1200,"Running focus survives restart");
+            Check(restored.Current.Gap==24 && restored.Current.FreePlacement,"Alignment preferences survive restart");
             Check(restored.FinishFocus(utc.AddDays(1)) && restored.Focus.Rest && restored.Focus.Remaining==300,"Resume after sleep enters rest");
             Check(!restored.FinishFocus(utc.AddDays(1)) && restored.Sessions.Single().TaskName=="准备提案","Exactly one linked session recorded");
             restored.Focus.Toggle(utc.AddDays(1));restored.FinishFocus(utc.AddDays(2));
@@ -73,6 +76,20 @@ namespace DeskForma
             Check(newer,"Newer data version is protected");
             Check(Launcher.Web("https://example.com") && !Launcher.Web("javascript:alert(1)"),"Web entries accept HTTP(S)");
             Check(Placement.Snap(13)==16 && Placement.Snap(-13)==-16,"Grid snapping across the origin");
+            var area=new Rect(-400,-100,1600,900);
+            var left=new Rect(0,0,264,208);
+            var near=new Rect(276,5,264,208);
+            var snapped=Snapping.Move(near,area,new[]{left},16,false,true);
+            Check(snapped.Bounds.X==280 && snapped.Bounds.Y==0 && snapped.X.IsGap && snapped.Y.Matched,"Drag aligns neighboring edges and keeps 16 DIP spacing");
+            Check(Snapping.Move(new Rect(279,5,264,208),area,new[]{left},16,false,false).Bounds.Location==new Point(279,5),"Free positioning preserves unsnapped coordinates");
+            var other=new Rect(592,0,264,208);
+            var equal=Snapping.Move(new Rect(293,0,264,208),area,new[]{left,other},16,false,true);
+            Check(equal.Bounds.X==296 && equal.X.Gap==32,"Moving between cards balances both gaps");
+            var resized=Snapping.Move(new Rect(280,0,267,205),area,new[]{new Rect(280,224,264,208)},16,true,true);
+            Check(resized.Bounds.Width==264 && resized.Bounds.Height==208 && resized.X.Matched && resized.Y.IsGap,"Resize snaps both moving edges");
+            var centered=Snapping.Move(new Rect(281,26,240,160),area,new[]{left},16,false,true);
+            Check(centered.Bounds.Y==24 && centered.Y.Guide==104,"Different-sized cards align along a shared center");
+            Check(area.Contains(Snapping.Move(new Rect(-500,-600,264,208),area,new Rect[0],16,false,true).Bounds),"Snap stays within the monitor work area");
             var agenda=new Agenda {Day=new DateTime(2026,4,7),Minute=600,Lead=15};
             s.Events.Add(agenda);
             Check(s.TakeReminders(agenda.AlertUtc.AddSeconds(-1)).Count==0 && s.TakeReminders(agenda.AlertUtc).Single()==agenda,"Timed reminder respects advance interval");
@@ -89,8 +106,16 @@ namespace DeskForma
             EnumWindows((handle,unused)=>{if(IsWindowVisible(handle)) zorder.Add(handle);return true;},IntPtr.Zero);
             int shell=zorder.FindIndex(h=>FindWindowEx(h,IntPtr.Zero,"SHELLDLL_DefView",null)!=IntPtr.Zero);
             var handles=windows.Select(w=>new WindowInteropHelper(w).Handle).ToArray();
+            Check(handles.All(h=>(GetWindowLong(h,-20)&0x40080)==0x80),"Widget and toolbar HWNDs use native Alt+Tab exclusion");
             Check(shell>=0 && handles.All(h=>zorder.IndexOf(h)>=0 && zorder.IndexOf(h)<shell && (GetWindowLong(h,-20)&8)==0),"Native windows sit above Explorer's icon host outside the topmost band");
             Check(windows.All(w=>w.Left>=studio.Grid.Area.Left-1 && w.Top>=studio.Grid.Area.Top-1 && w.Left+w.Width<=studio.Grid.Area.Right+1 && w.Top+w.Height<=studio.Grid.Area.Bottom+1),"All surfaces inside monitor work area");
+            var menu=V.Menu();bool invoked=false;
+            V.Item(menu,"组件设置…",()=>invoked=true);menu.Items.Add(new Separator());
+            var item=(MenuItem)menu.Items[0];
+            V.Pop(menu);Pump(100);
+            Check(item.IsVisible && item.ActualHeight>=24 && menu.Template!=null,"Custom context menu presents actionable rows");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));menu.IsOpen=false;
+            Check(invoked,"Styled context menu preserves command routing");
             var target=Path.Combine(folder,"reference.txt");
             File.WriteAllText(target,"keep this file");
             var folderTile=state.Current.Tiles.Single(t=>t.Kind==Kind.Folder);
@@ -99,6 +124,7 @@ namespace DeskForma
             folderTile.Entries.RemoveAt(folderTile.Entries.Count-1);
             var taskButton=Find<Button>(windows.Single(w=>w.Title.EndsWith("待办事项"))).First(b=>b.ToolTip.ToString()=="添加待办");
             Check(taskButton.IsEnabled,"Task creation control is enabled");
+            PresentDialog(app,"添加待办",()=>taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),"task-dialog.png");
             var note=Find<TextBox>(windows.Single(w=>w.Title.EndsWith("便签"))).Single();
             note.Text="灵感整理\n把项目拆成三个可以交付的小步骤。";Pump(600);
             Check(new StateStore(folder).Load().Current.Tiles.Single(t=>t.Kind==Kind.Note).Note==note.Text,"Typing in widget autosaves to disk");
@@ -115,12 +141,51 @@ namespace DeskForma
             state.Focus.Rest=false;state.Focus.Reset();studio.Refresh(Kind.Focus);
             studio.SetEditing(true);Pump(150);
             Check(app.Windows.Cast<Window>().Count(w=>Find<System.Windows.Controls.Primitives.Thumb>(w).Any())==6,"Edit handles appear on every widget");
+            var setting=Find<Button>(app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("时钟"))).Single(b=>Equals(b.ToolTip,"组件设置"));
+            PresentDialog(app,"组件设置",()=>setting.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),"settings-dialog.png");
+            var snap=Snapping.Move(new Rect(276,4,264,208),new Rect(-20,-50,1000,700),new[]{new Rect(0,0,264,208)},16,false,true);
+            studio.ShowGuides(snap);Pump(100);
+            var overlay=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("对齐参考线"));
+            Check((GetWindowLong(new WindowInteropHelper(overlay).Handle,-20)&0x80000A0)==0x80000A0,"Alignment guides are click-through and excluded from switching");
+            studio.EndDrag();
             studio.SetEditing(false);Pump(150);
             Preview(app,studio);
             var proc=Process.GetCurrentProcess();var cpu=proc.TotalProcessorTime;var sw=Stopwatch.StartNew();Pump(10000);proc.Refresh();
             Console.WriteLine("Idle sample: "+sw.Elapsed.TotalSeconds.ToString("F1")+" s; CPU "+(proc.TotalProcessorTime-cpu).TotalMilliseconds.ToString("F1")+" ms; working set "+(proc.WorkingSet64/1048576.0).ToString("F1")+" MiB; private "+(proc.PrivateMemorySize64/1048576.0).ToString("F1")+" MiB.");
             studio.Quit();Pump(10);
             Check(new StateStore(folder).Load().Tasks.Count==2,"Exit flushes latest data");
+        }
+        static void PresentDialog(Application app,string title,Action open,string file)
+        {
+            Exception trouble=null;
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(250)};
+            timer.Tick+=delegate {
+                timer.Stop();
+                var dialog=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith(title));
+                if(dialog==null) {trouble=new InvalidOperationException("Dialog did not open: "+title);return;}
+                try
+                {
+                    var field=Find<TextBox>(dialog).Single();
+                    Check((GetWindowLong(new WindowInteropHelper(dialog).Handle,-20)&0x40080)==0x80 &&
+                        field.Template!=null && field.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden,"Styled dialog with one-line input and window switch exclusion: "+title);
+                    var bmp=new RenderTargetBitmap((int)dialog.Width,(int)dialog.Height,96,96,PixelFormats.Pbgra32);
+                    bmp.Render((FrameworkElement)dialog.Content);
+                    WritePreview(bmp,file);
+                    var selector=Find<ComboBox>(dialog).FirstOrDefault();
+                    if(selector!=null)
+                    {
+                        selector.IsDropDownOpen=true;Pump(100);
+                        var popup=(System.Windows.Controls.Primitives.Popup)selector.Template.FindName("PART_Popup",selector);
+                        Check(popup.IsOpen && ((FrameworkElement)popup.Child).ActualWidth>=selector.ActualWidth-1,"Settings dropdown opens at the full field width");
+                        selector.IsDropDownOpen=false;
+                    }
+                }
+                catch(Exception ex) {trouble=ex;}
+                finally {dialog.Close();}
+            };
+            timer.Start();
+            try {open();} finally {timer.Stop();}
+            if(trouble!=null) throw trouble;
         }
         static System.Collections.Generic.IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
         {
@@ -140,20 +205,26 @@ namespace DeskForma
             var visual=new DrawingVisual();
             using(var dc=visual.RenderOpen())
             {
-                dc.DrawRectangle(V.Brush("#D3DCD2"),null,new Rect(0,0,872,540));
+                var background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#464067"),(Color)ColorConverter.ConvertFromString("#151824"),35);
+                dc.DrawRectangle(background,null,new Rect(0,0,872,540));
                 foreach(var w in app.Windows.Cast<Window>())
                 {
                     var content=(FrameworkElement)w.Content;
                     var tile=studio.State.Current.Tiles.FirstOrDefault(t=>"桌构 · "+t.Title==w.Title);
-                    var dst=tile==null ? new Rect(398,12,450,44) : new Rect(24+tile.X,80+tile.Y,tile.Width,tile.Height);
+                    var dst=tile==null ? new Rect(408,12,440,46) : new Rect(24+tile.X,80+tile.Y,tile.Width,tile.Height);
                     dc.DrawRectangle(new VisualBrush(content){Stretch=Stretch.Fill},null,dst);
                 }
             }
             var bmp=new RenderTargetBitmap(872,540,96,96,PixelFormats.Pbgra32);bmp.Render(visual);
-            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
-            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview.png");
-            using(var file=File.Create(path)) encoder.Save(file);
+            var path=WritePreview(bmp,"preview.png");
             Check(new FileInfo(path).Length>10000,"Actual component visual preview rendered");
+        }
+        static string WritePreview(BitmapSource bmp,string filename)
+        {
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
+            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,filename);
+            using(var file=File.Create(path)) encoder.Save(file);
+            return path;
         }
     }
 }

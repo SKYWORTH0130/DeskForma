@@ -52,10 +52,12 @@ namespace DeskForma
     public class Layout
     {
         public string Name = "", Monitor = "";
+        public int Gap = 16;
+        public bool FreePlacement;
         public List<Tile> Tiles = new List<Tile>();
         public Layout Copy(string name)
         {
-            return new Layout { Name = name, Monitor = Monitor, Tiles = Tiles.Select(w => w.Copy()).ToList() };
+            return new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Tiles = Tiles.Select(w => w.Copy()).ToList() };
         }
     }
     public class Todo

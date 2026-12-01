@@ -39,23 +39,18 @@ namespace DeskForma
         }
         public void Draw()
         {
-            bool dark = Tile.Kind==Kind.Clock || Tile.Kind==Kind.Folder || Tile.Kind==Kind.Focus;
-            if (Tile.Alternate) dark=!dark;
-            ink=dark ? V.Paper : V.Ink; muted=dark ? "#CBDACE" : V.Soft;
-            string fill=dark ? "#263E36" : "#F3F3E9";
-            if (!Tile.Alternate)
-            {
-                if(Tile.Kind==Kind.Clock) fill="#709083";
-                if(Tile.Kind==Kind.Focus) fill="#824C38";
-                if(Tile.Kind==Kind.Note) fill="#F2E6C5";
-                if(Tile.Kind==Kind.Calendar) fill="#DFEACF";
-            }
+            ink=Tile.Alternate ? V.Ink : V.Paper;
+            muted=Tile.Alternate ? V.Soft : "#BCBBD5";
+            string fill=Tile.Alternate ? "#F8F7FF" : Tile.Kind==Kind.Clock ? "#24223D" : V.Panel;
             surface=new Grid { Width=Tile.Width,Height=Tile.Height };
-            var background=V.Box(null,fill,18,0);
+            var background=V.Box(null,fill,19,0);
             background.Opacity=Math.Max(.25,Math.Min(1,Tile.Opacity/100.0));
             surface.Children.Add(background);
-            if (Tile.Kind==Kind.Clock && !Tile.Alternate) surface.Children.Add(new Landscape {Opacity=background.Opacity});
-            body=new DockPanel {Margin=new Thickness(16,12,16,11)};
+            if(Tile.Kind==Kind.Clock && !Tile.Alternate) surface.Children.Add(new Orbit {Opacity=background.Opacity});
+            var rim=V.Box(null,"#00000000",19,0);
+            rim.IsHitTestVisible=false;rim.BorderBrush=V.Brush(Tile.Alternate ? "#DAD9EC" : "#464760");rim.BorderThickness=new Thickness(1);
+            surface.Children.Add(rim);
+            body=new DockPanel {Margin=new Thickness(16,13,16,13)};
             surface.Children.Add(body);
             switch(Tile.Kind)
             {
@@ -75,62 +70,33 @@ namespace DeskForma
         void Options()
         {
             var m=V.Menu();
-            V.Item(m,"重命名…",() => {
-                var name=V.Ask("组件名称",Tile.Title);
-                if(!String.IsNullOrWhiteSpace(name)) { Tile.Title=name; Window.Title="桌构 · "+name; studio.Changed(); Draw(); }
-            });
-            V.Item(m,Tile.Alternate ? "恢复默认配色" : "切换配色",() => { Tile.Alternate=!Tile.Alternate; studio.Changed(); Draw(); });
-            foreach(var n in new[]{68,84,96,100})
-            {
-                var value=n; V.Item(m,"背景透明度 · "+value+"% 不透明",() => {Tile.Opacity=value; studio.Changed(); Draw();});
-            }
+            V.Item(m,"组件设置…",Settings);
             V.Item(m,Tile.Locked ? "解锁位置" : "锁定位置",() => { Tile.Locked=!Tile.Locked; studio.Changed(); Draw(); });
             V.Item(m,"复制组件",() => studio.AddTile(Tile.Copy()));
+            m.Items.Add(new Separator());
             V.Item(m,"移除组件…",() => studio.Remove(Tile));
             V.Pop(m);
         }
         void Editor()
         {
-            var overlay=V.Box(null,"#20203930",18,0);
-            overlay.BorderBrush=V.Brush(Tile.Locked ? "#93A49B" : V.Mint); overlay.BorderThickness=new Thickness(2);
+            var overlay=V.Box(null,"#25302B51",19,0);
+            overlay.BorderBrush=V.Brush(Tile.Locked ? "#9290A8" : V.Mint); overlay.BorderThickness=new Thickness(1.5);
             var layer=new Grid(); overlay.Child=layer; surface.Children.Add(overlay);
             var drag=new Thumb {Cursor=Tile.Locked ? Cursors.No : Cursors.SizeAll, Opacity=0, ToolTip="拖动组件"};
             layer.Children.Add(drag);
-            var tag=V.Box(V.Text(Tile.Locked ? "已锁定" : "✥  "+Tile.Title,12,V.Mint),"#EE243A30",8,5);
-            tag.IsHitTestVisible=false; tag.VerticalAlignment=VerticalAlignment.Top; tag.HorizontalAlignment=HorizontalAlignment.Left; tag.Margin=new Thickness(8);
+            var tag=V.Box(V.Text(Tile.Locked ? "已锁定" : "拖动移动",11,V.Paper),"#F0272943",7,5);
+            tag.IsHitTestVisible=false; tag.VerticalAlignment=VerticalAlignment.Bottom; tag.HorizontalAlignment=HorizontalAlignment.Left; tag.Margin=new Thickness(12);
             layer.Children.Add(tag);
-            var menu=V.Button(V.Text("•••",14,V.Mint),Options,"组件设置","#EE243A30"); menu.VerticalAlignment=VerticalAlignment.Top;
-            menu.HorizontalAlignment=HorizontalAlignment.Right; menu.Margin=new Thickness(8); layer.Children.Add(menu);
+            var menu=V.Button(V.Icon("\uE713",13,V.Mint),Settings,"组件设置","#F0272943");
+            menu.VerticalAlignment=VerticalAlignment.Top;menu.HorizontalAlignment=HorizontalAlignment.Right;
+            menu.Width=32;menu.Margin=new Thickness(10);layer.Children.Add(menu);
             if(Tile.Locked) return;
             BindDrag(drag,false);
             var resize=new Thumb {Width=30,Height=30,Opacity=0,Cursor=Cursors.SizeNWSE,ToolTip="拖动调整大小",
                 HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom};
-            var cue=V.Box(V.Text("◢",13,V.Mint),"#EE243A30",7,3); cue.IsHitTestVisible=false;
+            var cue=V.Box(V.Text("◢",13,V.Mint),"#F0272943",7,4); cue.IsHitTestVisible=false;
             cue.VerticalAlignment=VerticalAlignment.Bottom; cue.HorizontalAlignment=HorizontalAlignment.Right; cue.Margin=new Thickness(5);
             layer.Children.Add(cue);layer.Children.Add(resize); BindDrag(resize,true);
-        }
-        void BindDrag(Thumb thumb,bool resize)
-        {
-            Point start=new Point(); double x=0,y=0,w=0,h=0;
-            thumb.DragStarted += delegate {
-                start=Pointer(); x=(Window.Left-studio.Grid.OriginX)/studio.Grid.Scale; y=(Window.Top-studio.Grid.OriginY)/studio.Grid.Scale;
-                w=Tile.Width;h=Tile.Height;
-            };
-            thumb.DragDelta += delegate {
-                var delta=(Pointer()-start)/studio.Grid.Scale;
-                if(resize)
-                {
-                    Tile.Width=Math.Max(216,Math.Min(640,Placement.Snap(w+delta.X)));
-                    Tile.Height=Math.Max(176,Math.Min(512,Placement.Snap(h+delta.Y)));
-                    surface.Width=Tile.Width;surface.Height=Tile.Height;
-                }
-                else {Tile.X=Placement.Snap(x+delta.X);Tile.Y=Placement.Snap(y+delta.Y);}
-                Place();
-            };
-            thumb.DragCompleted += delegate {
-                Tile.X=(Window.Left-studio.Grid.OriginX)/studio.Grid.Scale; Tile.Y=(Window.Top-studio.Grid.OriginY)/studio.Grid.Scale;
-                studio.Changed(); if(resize) Draw();
-            };
         }
         Point Pointer()
         {
@@ -167,8 +133,12 @@ namespace DeskForma
             Header(V.ActionIcon("\uE710","添加待办",ink,studio.NewTask));
             var tasks=studio.State.Tasks;
             int done=tasks.Count(t=>t.Done);
-            var summary=V.Text(done+" / "+tasks.Count+" 已完成",11,muted);
-            V.DockBottom(body,summary);
+            var summary=new DockPanel {Margin=new Thickness(0,5,0,0)};
+            var count=V.Text(done+" / "+tasks.Count+" 已完成",11,muted);count.Margin=new Thickness(0,0,10,0);
+            summary.Children.Add(count);
+            var track=new ProgressBar {Height=3,Maximum=Math.Max(1,tasks.Count),Value=done,Foreground=V.Brush(V.Mint),
+                Background=V.Brush(V.Wash),BorderThickness=new Thickness(0)};
+            summary.Children.Add(track); V.DockBottom(body,summary);
             var list=new StackPanel();
             foreach(var t in tasks.OrderBy(t=>t.Done))
             {
@@ -185,7 +155,7 @@ namespace DeskForma
                 if(t.Due!=DateTime.MinValue) details.Children.Add(V.Text(t.Due.ToString("M/d")+" 截止",10,muted));
                 row.Children.Add(details);list.Children.Add(row);
             }
-            if(tasks.Count==0) list.Children.Add(V.Button(V.Text("＋  添加第一项待办",15,ink),studio.NewTask,"添加待办","#187C967C"));
+            if(tasks.Count==0) list.Children.Add(V.Button(V.Text("＋  添加第一项待办",14,ink),studio.NewTask,"添加待办",V.Wash));
             body.Children.Add(new ScrollViewer {Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         }
         void Note()
@@ -213,7 +183,7 @@ namespace DeskForma
             }); DockPanel.SetDock(reset,Dock.Right);controls.Children.Add(reset);
             var toggle=V.Button(V.Text(focus.Running ? "Ⅱ   暂停" : "▷   "+(focus.Rest ? "开始休息" : (focus.Remaining<focus.Minutes*60 ? "继续专注" : "开始专注")),13,V.Ink),() => {
                 studio.Pulse();focus.Toggle(DateTime.UtcNow);studio.Mutated(Kind.Focus);studio.Pulse();
-            },"开始、暂停或继续计时","#F1DDC7");
+            },"开始、暂停或继续计时",V.Mint);
             controls.Children.Add(toggle);V.DockBottom(body,controls);
             var stack=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
             remaining=V.Text("",48,ink);remaining.FontFamily=V.Display;
@@ -238,9 +208,9 @@ namespace DeskForma
                 if(n<1 || n>DateTime.DaysInMonth(month.Year,month.Month)) {grid.Children.Add(new Border()); continue;}
                 var selected=month.AddDays(n-1); bool today=selected==DateTime.Today;
                 bool has=studio.State.Events.Any(e=>e.Day.Date==selected) || studio.State.Tasks.Any(t=>t.Due.Date==selected);
-                var label=Center(n.ToString(),12,today ? "#FFFFFF" : ink);
+                var label=Center(n.ToString(),12,today ? V.Ink : ink);
                 if(has) {label.TextDecorations=TextDecorations.Underline;label.FontWeight=FontWeights.Bold;}
-                var b=V.Button(label,() => studio.Day(selected),selected.ToString("M 月 d 日")+(has ? " · 有日程" : ""),today ? "#365E48" : "#00000000");
+                var b=V.Button(label,() => studio.Day(selected),selected.ToString("M 月 d 日")+(has ? " · 有日程" : ""),today ? V.Mint : "#00000000");
                 b.MinHeight=0;grid.Children.Add(b);
             }
             body.Children.Add(grid);

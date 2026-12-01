@@ -71,7 +71,7 @@ namespace DeskForma
                 var img=Launcher.Icon(e.Target);
                 UIElement glyph=img==null ? (UIElement)V.Icon(Launcher.Web(e.Target) ? "\uE774" : "\uE8B7",22,ink)
                     : new Image {Source=img,Width=25,Height=25};
-                var icon=V.Box(glyph,"#247C967C",9,4);icon.Width=34;icon.Height=34;stack.Children.Add(icon);
+                var icon=V.Box(glyph,V.Wash,9,4);icon.Width=34;icon.Height=34;stack.Children.Add(icon);
                 var label=Center(e.Name,10,ink); label.MaxWidth=46; label.Margin=new Thickness(0,3,0,1); stack.Children.Add(label);
                 grid.Children.Add(V.Button(stack,() => Launcher.Open(entry),entry.Name+Environment.NewLine+entry.Target));
             }
@@ -102,7 +102,8 @@ namespace DeskForma
                     }));
                     actions.Children.Add(V.ActionIcon("\uE711","移除入口，保留原文件",V.Ink,() => {Tile.Entries.Remove(entry);studio.Changed();refresh();}));
                     DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
-                    var btn=V.Button(V.Text(entry.Name,14,V.Ink),() => Launcher.Open(entry),entry.Target,"#E8EDDF");
+                    var label=V.Text(entry.Name,14,V.Ink);label.Margin=new Thickness(6,0,0,0);
+                    var btn=V.Button(label,() => Launcher.Open(entry),entry.Target,V.Quiet);
                     btn.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(btn);rows.Children.Add(row);
                 }
             };

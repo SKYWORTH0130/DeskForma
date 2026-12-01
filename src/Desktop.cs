@@ -24,6 +24,7 @@ namespace DeskForma
         [DllImport("user32")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
         [DllImport("user32")] static extern bool IsWindowVisible(IntPtr w);
         [DllImport("user32",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr w,int index);
+        [DllImport("user32",EntryPoint="SetWindowLongW")] static extern int SetWindowLong(IntPtr w,int index,int value);
         [DllImport("user32")] static extern bool SetWindowPos(IntPtr w, IntPtr after, int x,int y,int cx,int cy,uint flags);
         [DllImport("user32")] static extern bool RegisterHotKey(IntPtr w,int id,uint mods,uint key);
         [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr w,int id);
@@ -36,6 +37,17 @@ namespace DeskForma
         bool pending, disposed;
         public bool HotKeyReady { get; private set; }
         public bool DesktopVisible { get; private set; }
+        public static void ToolWindow(Window window,bool clickThrough)
+        {
+            window.SourceInitialized += delegate {
+                var hwnd=new WindowInteropHelper(window).Handle;
+                const int extendedStyle=-20, toolWindow=0x80, appWindow=0x40000;
+                const int transparent=0x20, noActivate=0x8000000;
+                var style=(GetWindowLong(hwnd,extendedStyle) | toolWindow) & ~appWindow;
+                if(clickThrough) style |= transparent | noActivate;
+                SetWindowLong(hwnd,extendedStyle,style);
+            };
+        }
         static string Class(IntPtr w)
         {
             var name = new StringBuilder(80); GetClassName(w, name, name.Capacity); return name.ToString();
@@ -122,5 +134,13 @@ namespace DeskForma
             w.Top = Math.Max(Area.Top, Math.Min(Area.Bottom - w.Height, OriginY + y * Scale));
         }
         public static double Snap(double n) { return Math.Round(n / 8) * 8; }
+        public Rect Logical(Rect screen)
+        {
+            return new Rect((screen.X-OriginX)/Scale,(screen.Y-OriginY)/Scale,screen.Width/Scale,screen.Height/Scale);
+        }
+        public Rect Logical(Window window)
+        {
+            return Logical(new Rect(window.Left,window.Top,window.Width,window.Height));
+        }
     }
 }

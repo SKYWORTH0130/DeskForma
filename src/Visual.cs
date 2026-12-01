@@ -5,12 +5,15 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Markup;
+using System.Linq;
 
 namespace DeskForma
 {
     static class V
     {
-        public const string Ink = "#20382F", Paper = "#F8F7EE", Mint = "#D8EFAB", Soft = "#5D7063";
+        public const string Ink = "#202238", Paper = "#F4F4FC", Mint = "#BDB5FF", Soft = "#5B5D76";
+        public const string Panel = "#202235", Accent = "#5142A9", Line = "#DAD9EC", Quiet = "#EAE8F7", Wash = "#18A399FF";
         public static readonly FontFamily UI = new FontFamily("Segoe UI, Microsoft YaHei UI");
         public static readonly FontFamily Display = new FontFamily("Segoe UI Light, Microsoft YaHei UI");
         static readonly Dictionary<string,SolidColorBrush> palette = new Dictionary<string,SolidColorBrush>();
@@ -30,8 +33,15 @@ namespace DeskForma
             return new TextBlock { Text = value, FontFamily = UI, FontSize = size, Foreground = Brush(ink),
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         }
-        public static TextBlock Icon(string symbol, double size, string ink)
+        public static FrameworkElement Icon(string symbol, double size, string ink)
         {
+            if(symbol=="\uE917" || symbol=="\uE8B7")
+            {
+                var drawing=symbol=="\uE917" ? "M 10,2 A 8,8 0 1 1 9.99,2 Z M 10,5 L 10,10 13,12"
+                    : "M 2,6 L 2,17 18,17 18,6 10,6 8,3 2,3 Z";
+                return new Path {Data=Geometry.Parse(drawing),Stroke=Brush(ink),StrokeThickness=1.35,
+                    Stretch=Stretch.Uniform,Width=size,Height=size,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            }
             var text = Text(symbol, size, ink);
             text.FontFamily = new FontFamily("Segoe MDL2 Assets"); text.HorizontalAlignment = HorizontalAlignment.Center;
             return text;
@@ -44,25 +54,28 @@ namespace DeskForma
         {
             if (buttonTemplate != null) return buttonTemplate;
             var frame = new FrameworkElementFactory(typeof(Border));
-            frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
             frame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") {
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             var label = new FrameworkElementFactory(typeof(ContentPresenter));
             label.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 3, 6, 3));
-            label.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            label.SetBinding(FrameworkElement.HorizontalAlignmentProperty,new System.Windows.Data.Binding("HorizontalContentAlignment") {
+                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
             frame.AppendChild(label);
             var template = new ControlTemplate(typeof(Button)) { VisualTree = frame };
             var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#407C967C")));
+            hover.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#496F62B9")));
             template.Triggers.Add(hover);
+            var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+            pressed.Setters.Add(new Setter(UIElement.OpacityProperty,.75)); template.Triggers.Add(pressed);
             buttonTemplate = template;
             return template;
         }
         public static Button Button(object content, Action click, string hint, string fill = "#00000000")
         {
             var button = new Button { Content = content, Background = Brush(fill), Template = ButtonTemplate(), Cursor = Cursors.Hand,
-                ToolTip = hint, FontFamily = UI, MinHeight = 26 };
+                ToolTip = hint, FontFamily = UI, MinHeight = 26, HorizontalContentAlignment=HorizontalAlignment.Center };
             System.Windows.Automation.AutomationProperties.SetName(button, hint);
             button.Click += delegate { click(); }; return button;
         }
@@ -81,81 +94,245 @@ namespace DeskForma
         public static DockPanel Header(string title, string symbol, string ink, UIElement action)
         {
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Height = 25 };
-            var icon = Icon(symbol, 15, ink); icon.Margin = new Thickness(0, 0, 8, 0); head.Children.Add(icon);
+            var chip = Box(Icon(symbol, 13, ink),Wash,7,5);
+            chip.Width=24; chip.Height=24; chip.Margin=new Thickness(0,0,8,0); head.Children.Add(chip);
             if (action != null) { DockPanel.SetDock(action, Dock.Right); head.Children.Add(action); }
             var name = Text(title, 14, ink); name.FontWeight = FontWeights.SemiBold; head.Children.Add(name);
             return head;
         }
-        public static ContextMenu Menu() { return new ContextMenu { FontFamily = UI, FontSize = 13 }; }
+        static T Template<T>(string markup)
+        {
+            return (T)XamlReader.Parse(markup.Replace("<ControlTemplate ","<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' "));
+        }
+        static ControlTemplate popover, menuRow, input, select, slider;
+        public static ContextMenu Menu()
+        {
+            if(popover==null) popover=Template<ControlTemplate>(@"<ControlTemplate TargetType='ContextMenu'>
+                <Border Margin='3,3,5,6' Padding='6' CornerRadius='14' Background='#F8F7FF' BorderBrush='#DAD9EC' BorderThickness='1'>
+                    <Border.Effect><DropShadowEffect Color='#212238' BlurRadius='12' ShadowDepth='2' Opacity='.22'/></Border.Effect>
+                    <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><ItemsPresenter/></ScrollViewer>
+                </Border></ControlTemplate>");
+            return new ContextMenu {FontFamily=UI,FontSize=13,Template=popover,MinWidth=180,
+                MaxHeight=420,HasDropShadow=false,OverridesDefaultStyle=true};
+        }
         public static void Item(ContextMenu menu, string name, Action click)
         {
-            var item = new MenuItem { Header = name }; item.Click += delegate { click(); }; menu.Items.Add(item);
+            if(menuRow==null) menuRow=Template<ControlTemplate>(@"<ControlTemplate TargetType='MenuItem'>
+                <Border x:Name='Row' CornerRadius='8' Padding='12,7' Background='Transparent'>
+                    <ContentPresenter ContentSource='Header' RecognizesAccessKey='True'/>
+                </Border><ControlTemplate.Triggers>
+                    <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Row' Property='Background' Value='#EAE6FE'/></Trigger>
+                    <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.48'/></Trigger>
+                </ControlTemplate.Triggers></ControlTemplate>");
+            var item = new MenuItem { Header = name, Foreground=Brush(Ink), Template=menuRow };
+            item.Click += delegate { click(); }; menu.Items.Add(item);
         }
-        public static void Pop(ContextMenu menu) { menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint; menu.IsOpen = true; }
+        public static void Pop(ContextMenu menu)
+        {
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
         public static TextBox Input(string value, bool lines = false)
         {
+            if(input==null) input=Template<ControlTemplate>(@"<ControlTemplate TargetType='TextBox'>
+                <Border x:Name='Frame' CornerRadius='9' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
+                    BorderThickness='{TemplateBinding BorderThickness}'>
+                    <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' Focusable='False'/>
+                </Border><ControlTemplate.Triggers>
+                    <MultiTrigger><MultiTrigger.Conditions><Condition Property='IsKeyboardFocusWithin' Value='True'/>
+                    <Condition Property='Tag' Value='Field'/></MultiTrigger.Conditions>
+                    <Setter TargetName='Frame' Property='BorderBrush' Value='#7563D9'/></MultiTrigger>
+                </ControlTemplate.Triggers></ControlTemplate>");
             return new TextBox { Text = value, AcceptsReturn = lines, TextWrapping = lines ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                FontFamily = UI, FontSize = 15, Padding = new Thickness(9), Background = Brush("#FFFFFF"), Foreground = Brush(Ink),
-                BorderBrush = Brush("#CAD2C8"), BorderThickness = new Thickness(1), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                FontFamily = UI, FontSize = 15, Padding = new Thickness(11,8,11,8), Background = Brush("#FFFFFF"), Foreground = Brush(Ink),
+                BorderBrush = Brush(Line), BorderThickness = new Thickness(1), Template=input, Tag="Field",
+                VerticalScrollBarVisibility = lines ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden };
         }
         public static Window Dialog(string title, double width, double height, out StackPanel body)
         {
-            var host = new DockPanel { Margin = new Thickness(22) };
+            var host = new DockPanel();
+            var dialog = Surface(title + " · DeskForma");
+            dialog.ShowActivated=true;
+            dialog.Width=width; dialog.Height=height;
+            dialog.WindowStartupLocation=WindowStartupLocation.CenterScreen;
+            var owner=Application.Current.Windows.Cast<Window>().FirstOrDefault(w=>w.IsActive && w.Tag is DialogMarker);
+            if(owner!=null) {dialog.Owner=owner;dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
+            dialog.Tag=new DialogMarker();
+            var chrome=new DockPanel {Background=Brush("#E9E6FA")};
+            var close=ActionIcon("\uE711","关闭窗口",Ink,dialog.Close);
+            close.Width=38;close.Height=32;close.Margin=new Thickness(0,4,7,4);
+            DockPanel.SetDock(close,Dock.Right);chrome.Children.Add(close);
+            var mark=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(17,0,8,0)};
+            mark.Children.Add(new FormaMark(17,Accent));
+            var word=Text("DeskForma",12,Accent);word.FontWeight=FontWeights.SemiBold;word.Margin=new Thickness(8,0,0,0);
+            mark.Children.Add(word);chrome.Children.Add(mark);
+            chrome.MouseLeftButtonDown += (s,e)=> {if(e.ButtonState==MouseButtonState.Pressed) dialog.DragMove();};
+            DockTop(host,chrome);
+            var inner=new DockPanel {Margin=new Thickness(22,15,22,18)};
             var heading = Text(title, 23, Ink); heading.FontWeight = FontWeights.SemiBold;
-            heading.Margin = new Thickness(0,0,0,16); DockTop(host, heading);
+            heading.Margin = new Thickness(0,0,0,13); DockTop(inner, heading);
             body = new StackPanel();
-            host.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            return new Window { Title = title + " · DeskForma", Width = width, Height = height, MinWidth = Math.Min(width, 300),
-                MinHeight = Math.Min(height, 180), Background = Brush(Paper), Content = host, FontFamily = UI,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen };
+            inner.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled });
+            host.Children.Add(inner);
+            var shell=Box(host,"#F8F7FF",16,0);
+            shell.BorderBrush=Brush("#C9C6E3");shell.BorderThickness=new Thickness(1);
+            shell.SizeChanged += (s,e)=> shell.Clip=new RectangleGeometry(new Rect(0,0,shell.ActualWidth,shell.ActualHeight),16,16);
+            dialog.Content=shell;
+            dialog.PreviewKeyDown += (s,e)=> {if(e.Key==Key.Escape) {e.Handled=true;dialog.Close();}};
+            return dialog;
         }
+        sealed class DialogMarker {}
         public static Button LineButton(string title, Action action)
         {
-            var b = Button(Text(title, 14, Ink), action, title, "#E3EAD9"); b.MinHeight = 34; b.Margin = new Thickness(0,4,0,4); return b;
+            var b = Button(Text(title, 14, Accent), action, title, Quiet); b.MinHeight = 36; b.Margin = new Thickness(0,5,0,5); return b;
+        }
+        public static ComboBox Select(string label)
+        {
+            if(select==null) select=Template<ControlTemplate>(@"<ControlTemplate TargetType='ComboBox'>
+                <Grid>
+                    <ToggleButton x:Name='Trigger' Focusable='False' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'>
+                        <ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>
+                            <Border x:Name='Frame' CornerRadius='9' Background='White' BorderBrush='#DAD9EC' BorderThickness='1'>
+                                <Path Data='M 0,0 L 4,4 8,0' Stroke='#5142A9' StrokeThickness='1.5' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,13,0'/>
+                            </Border>
+                            <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Frame' Property='BorderBrush' Value='#8A7CDA'/></Trigger></ControlTemplate.Triggers>
+                        </ControlTemplate></ToggleButton.Template>
+                    </ToggleButton>
+                    <ContentPresenter Margin='12,0,32,0' VerticalAlignment='Center' IsHitTestVisible='False'
+                        Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'/>
+                    <Popup x:Name='PART_Popup' IsOpen='{TemplateBinding IsDropDownOpen}' Placement='Bottom' AllowsTransparency='True' Focusable='False'>
+                        <Border Margin='0,3,0,0' CornerRadius='9' Padding='5' Background='#F8F7FF' BorderBrush='#DAD9EC' BorderThickness='1'
+                            MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}' MaxHeight='{TemplateBinding MaxDropDownHeight}'>
+                            <ScrollViewer VerticalScrollBarVisibility='Auto'><ItemsPresenter/></ScrollViewer>
+                        </Border>
+                    </Popup>
+                </Grid></ControlTemplate>");
+            var control=new ComboBox {MinHeight=34,Padding=new Thickness(9,4,9,4),Foreground=Brush(Ink),
+                Background=Brush("#FFFFFF"),BorderBrush=Brush(Line),FontFamily=UI,FontSize=14,Template=select};
+            control.ItemContainerStyle=new Style(typeof(ComboBoxItem));
+            control.ItemContainerStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(8,5,8,5)));
+            var row=Template<ControlTemplate>(@"<ControlTemplate TargetType='ComboBoxItem'>
+                <Border x:Name='Row' CornerRadius='6' Background='Transparent' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property='IsSelected' Value='True'><Setter TargetName='Row' Property='Background' Value='#EAE6FE'/></Trigger>
+                    <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Row' Property='Background' Value='#DCD5FF'/></Trigger>
+                </ControlTemplate.Triggers></ControlTemplate>");
+            control.ItemContainerStyle.Setters.Add(new Setter(Control.TemplateProperty,row));
+            System.Windows.Automation.AutomationProperties.SetName(control,label);
+            return control;
+        }
+        public static Slider Slider(double minimum,double maximum,double value,string name)
+        {
+            if(slider==null) slider=Template<ControlTemplate>(@"<ControlTemplate TargetType='Slider'>
+                <Grid Background='Transparent' Height='24'>
+                    <Border Height='4' Background='#E2DDF5' CornerRadius='2'/>
+                    <Track x:Name='PART_Track'>
+                        <Track.DecreaseRepeatButton><RepeatButton Command='Slider.DecreaseLarge' Focusable='False'>
+                            <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Grid Background='Transparent'><Border Height='4' Background='#7563D9' CornerRadius='2'/></Grid></ControlTemplate></RepeatButton.Template>
+                        </RepeatButton></Track.DecreaseRepeatButton>
+                        <Track.IncreaseRepeatButton><RepeatButton Command='Slider.IncreaseLarge' Focusable='False'>
+                            <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template>
+                        </RepeatButton></Track.IncreaseRepeatButton>
+                        <Track.Thumb><Thumb Width='15' Height='15' Cursor='Hand'>
+                            <Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Fill='#5142A9' Stroke='White' StrokeThickness='2'/></ControlTemplate></Thumb.Template>
+                        </Thumb></Track.Thumb>
+                    </Track>
+                </Grid></ControlTemplate>");
+            var control=new Slider { Minimum=minimum, Maximum=maximum, Value=value, Template=slider,
+                TickFrequency=1, IsSnapToTickEnabled=true, IsMoveToPointEnabled=true, VerticalAlignment=VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(control,name);
+            return control;
+        }
+        public static void Field(StackPanel panel,string label,FrameworkElement control)
+        {
+            var heading=Text(label,13,Soft);heading.Margin=new Thickness(0,8,0,5);
+            panel.Children.Add(heading);panel.Children.Add(control);
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(control,heading);
+        }
+        public static StackPanel Actions()
+        {
+            return new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0,12,0,0) };
+        }
+        public static Button FormButton(string label,Action action,bool primary)
+        {
+            var button=Button(Text(label,14,primary ? "#FFFFFF" : Ink),action,label,primary ? Accent : Quiet);
+            button.MinWidth=76;button.MinHeight=36;button.Margin=new Thickness(8,0,0,0);
+            return button;
+        }
+        public static bool Confirm(string title,string message,string label)
+        {
+            StackPanel panel;
+            var dialog=Dialog(title,410,239,out panel);
+            var text=Text(message,14,Soft);text.TextWrapping=TextWrapping.Wrap;panel.Children.Add(text);
+            var actions=Actions();panel.Children.Add(actions);
+            actions.Children.Add(FormButton("取消",dialog.Close,false));
+            actions.Children.Add(FormButton(label,()=>dialog.DialogResult=true,true));
+            return dialog.ShowDialog()==true;
         }
         public static string Ask(string title, string value)
         {
             StackPanel panel;
-            var dialog = Dialog(title, 380, 205, out panel);
-            var field = Input(value); panel.Children.Add(field);
-            var ok = LineButton("保存", () => dialog.DialogResult = true); ok.IsDefault = true; panel.Children.Add(ok);
+            var dialog = Dialog(title, 400, 232, out panel);
+            var field = Input(value);
+            System.Windows.Automation.AutomationProperties.SetName(field,title);
+            panel.Children.Add(field);
+            var actions=Actions();panel.Children.Add(actions);
+            actions.Children.Add(FormButton("取消",dialog.Close,false));
+            var ok = FormButton(title=="添加待办" || title=="从便签添加待办" ? "添加" : "保存", () => dialog.DialogResult = true,true);
+            ok.IsDefault = true; actions.Children.Add(ok);
             dialog.ContentRendered += delegate { field.Focus(); field.SelectAll(); };
-            dialog.PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) dialog.DialogResult = false; };
             return dialog.ShowDialog() == true ? field.Text.Trim() : null;
         }
-        public static Window Surface(string title)
+        public static Window Surface(string title,bool clickThrough=false)
         {
-            return new Window { Title = title, WindowStyle = WindowStyle.None, AllowsTransparency = true,
+            var window=new Window { Title = title, WindowStyle = WindowStyle.None, AllowsTransparency = true,
                 Background = Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize,
                 FontFamily = UI, WindowStartupLocation = WindowStartupLocation.Manual, UseLayoutRounding = true };
+            DesktopLayer.ToolWindow(window,clickThrough);
+            return window;
         }
     }
 
-    // Minute changes only update the text. The landscape is retained vector artwork.
-    class Landscape : FrameworkElement
+    sealed class FormaMark : FrameworkElement
+    {
+        readonly Brush ink;
+        public FormaMark(double size,string color) { Width=size;Height=size;VerticalAlignment=VerticalAlignment.Center;ink=V.Brush(color); }
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.PushTransform(new ScaleTransform(ActualWidth/20,ActualHeight/20));
+            var shape=new StreamGeometry();
+            using(var path=shape.Open())
+            {
+                path.BeginFigure(new Point(1,14),true,true);
+                path.PolyLineTo(new[]{new Point(8,2),new Point(13,2),new Point(6,14)},true,false);
+                path.BeginFigure(new Point(7,18),true,true);
+                path.PolyLineTo(new[]{new Point(14,6),new Point(19,6),new Point(12,18)},true,false);
+            }
+            dc.DrawGeometry(ink,null,shape);dc.Pop();
+        }
+    }
+
+    // Retained artwork. Time updates replace text only.
+    sealed class Orbit : FrameworkElement
     {
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 0 || h <= 0) return;
-            dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h), 17,17));
+            dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h), 19,19));
             dc.PushTransform(new ScaleTransform(w / 264, h / 208));
-            dc.DrawEllipse(V.Brush("#D2E3A9"), null, new Point(211,64), 20,20);
-            var ring = new Pen(V.Brush("#389FBBA0"), .8);
-            dc.DrawEllipse(null, ring, new Point(211,64), 29,29);
-            for (int layer = 0; layer < 3; layer++)
+            var glow=new RadialGradientBrush(Color.FromArgb(186,113,94,216),Color.FromArgb(0,113,94,216));
+            glow.Center=new Point(.71,.42);glow.GradientOrigin=glow.Center;glow.RadiusX=.58;glow.RadiusY=.69;
+            dc.DrawRectangle(glow,null,new Rect(0,0,264,208));
+            dc.PushTransform(new RotateTransform(-27,204,92));
+            for(int ring=0;ring<6;ring++)
             {
-                var geometry = new StreamGeometry();
-                using (var g = geometry.Open())
-                {
-                    double y = 99 + layer * 25;
-                    g.BeginFigure(new Point(-2, y + 31), true, true);
-                    g.BezierTo(new Point(50, y - 8), new Point(75, y + 54), new Point(145, y + 17), true, false);
-                    g.BezierTo(new Point(214, y - 25), new Point(217, y + 11), new Point(266, y - 10), true, false);
-                    g.LineTo(new Point(266,210), true, false); g.LineTo(new Point(-2,210), true, false);
-                }
-                dc.DrawGeometry(V.Brush(new[]{"#557C70","#3F665B","#315549"}[layer]), null, geometry);
+                dc.DrawEllipse(null,new Pen(V.Brush(ring==2 ? "#9CBAACFF" : "#439E92E6"),.85),new Point(204,92),34+ring*14,17+ring*10);
             }
+            dc.DrawEllipse(V.Brush("#DAD3FC"),null,new Point(236,76),5,5);
+            dc.DrawEllipse(V.Brush("#BCB1F2"),null,new Point(148,98),2,2);
+            dc.Pop();
             dc.Pop(); dc.Pop();
         }
     }
