@@ -36,6 +36,7 @@ namespace DeskForma
             try
             {
                 Models(folder);
+                if(args.Contains("--weather-live")) TestLiveWeather();
                 if(args.Contains("--desktop")) Desktop(Path.Combine(folder,"desktop"));
                 Console.WriteLine(passed+" checks passed.");return 0;
             }
@@ -157,6 +158,9 @@ namespace DeskForma
             var forecast=WeatherService.ParseWeather("{\"current\":{\"temperature_2m\":24.4,\"weather_code\":61,\"is_day\":0},\"daily\":{\"temperature_2m_max\":[26],\"temperature_2m_min\":[20]}}");
             Check(forecast.Condition=="雨" && !forecast.Day && forecast.Degrees=="24°" && forecast.High==26,
                 "Forecast parsing preserves weather, day/night, and daily range");
+            using(var weather=new WeatherService())
+                Check(weather.Search("深圳市").GetAwaiter().GetResult().Single().Name=="深圳",
+                    "Common city search resolves locally without a network request");
             TestShortcutIcons(folder);
             File.WriteAllText(path,"<Workspace><Version>1</Version><Layouts><Layout><Name>旧版</Name><Tiles><Tile><Kind>Clock</Kind><Alternate>true</Alternate></Tile></Tiles></Layout></Layouts></Workspace>");
             var migrated=store.Load();
@@ -167,6 +171,23 @@ namespace DeskForma
             var upgraded=store.Load().Alarms.Single().Alarm;
             Check(upgraded.DurationSeconds==90 && upgraded.Entries.Single().Minute==525 && upgraded.Entries[0].Daily &&
                 upgraded.Entries[0].Enabled,"Version-two single alarm carries its schedule into the new list");
+        }
+        static void TestLiveWeather()
+        {
+            using(var service=new WeatherService())
+            {
+                var pending=service.Search("Shenzhen");
+                var deadline=DateTime.UtcNow.AddSeconds(12);
+                while(!pending.IsCompleted && DateTime.UtcNow<deadline) Pump(100);
+                Check(pending.IsCompleted && pending.GetAwaiter().GetResult().Any(),"Live online city lookup works through DeskForma");
+                var city=service.Search("深圳").GetAwaiter().GetResult().Single();
+                bool updated=false,failed;
+                service.Read(city,()=>updated=true,out failed);
+                deadline=DateTime.UtcNow.AddSeconds(12);
+                while(!updated && DateTime.UtcNow<deadline) Pump(100);
+                var reading=service.Read(city,()=>{},out failed);
+                Check(updated && !failed && reading!=null,"Live weather arrives on the desktop dispatcher");
+            }
         }
         static void TestShortcutIcons(string folder)
         {
