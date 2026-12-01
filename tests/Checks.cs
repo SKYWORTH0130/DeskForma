@@ -54,6 +54,7 @@ namespace DeskForma
         static void Models(string folder)
         {
             var store=new StateStore(folder);var s=store.Load();
+            Check(s.WelcomePending,"A new workspace offers the welcome guide");
             Check(s.Current.Tiles.Select(t=>t.Kind).Distinct().Count()==6,"Six built-in widget types");
             s.Current.Gap=24;s.Current.FreePlacement=true;
             var copy=s.Current.Copy("Test");var folderCopy=copy.Tiles.Single(t=>t.Kind==Kind.Folder);
@@ -65,6 +66,8 @@ namespace DeskForma
             s.Focus.Toggle(utc);s.Focus.Toggle(utc.AddMinutes(3));Check(s.Focus.Remaining==1320 && !s.Focus.Running,"Pause uses elapsed wall time");
             s.Focus.Toggle(utc.AddHours(1));store.Save(s);
             var restored=store.Load();Check(restored.Focus.SecondsLeft(utc.AddHours(1).AddMinutes(2))==1200,"Running focus survives restart");
+            Check(restored.WelcomePending,"An unfinished welcome remains available on restart");
+            s.WelcomePending=false;
             Check(restored.Current.Gap==24 && restored.Current.FreePlacement,"Alignment preferences survive restart");
             Check(restored.FinishFocus(utc.AddDays(1)) && restored.Focus.Rest && restored.Focus.Remaining==300,"Resume after sleep enters rest");
             Check(!restored.FinishFocus(utc.AddDays(1)) && restored.Sessions.Single().TaskName=="准备提案","Exactly one linked session recorded");
@@ -72,6 +75,7 @@ namespace DeskForma
             Check(!restored.Focus.Rest && restored.Sessions.Count==1,"Rest completion returns to focus without duplicate history");
             s.Current.Tiles.Single(t=>t.Kind==Kind.Note).Note="一行文字\n第二行 ✨";s.Events.Add(new Agenda {Day=DateTime.Today,Text="日程"});
             store.Save(s);var saved=store.Load();
+            Check(!saved.WelcomePending,"A dismissed welcome stays closed on restart");
             Check(saved.Current.Tiles.Single(t=>t.Kind==Kind.Note).Note.EndsWith("✨") && saved.Events[0].Text=="日程","Unicode note and calendar round trip");
             File.WriteAllText(Path.Combine(folder,"workspace.xml"),"<broken");var recovered=new StateStore(folder);var old=recovered.Load();
             Check(old.Tasks.Single().Text=="准备提案" && recovered.Notice.Length>0,"Corrupt primary recovers previous snapshot");

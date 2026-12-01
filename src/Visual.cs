@@ -181,30 +181,35 @@ namespace DeskForma
         {
             return (T)XamlReader.Parse(markup.Replace("<ControlTemplate ","<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' "));
         }
-        static ControlTemplate popover, menuRow, input, select, slider;
-        public static ContextMenu Menu(DeskTheme theme=null)
+        static ControlTemplate popover, compactPopover, menuRow, compactMenuRow, input, select, slider;
+        public static ContextMenu Menu(DeskTheme theme=null, bool compact=false)
         {
-            if(popover==null) popover=Template<ControlTemplate>(@"<ControlTemplate TargetType='ContextMenu'>
+            const string markup=@"<ControlTemplate TargetType='ContextMenu'>
                 <Border Margin='3,3,5,6' Padding='6' CornerRadius='14' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1'>
                     <Border.Effect><DropShadowEffect Color='#212238' BlurRadius='12' ShadowDepth='2' Opacity='.22'/></Border.Effect>
                     <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><ItemsPresenter/></ScrollViewer>
-                </Border></ControlTemplate>");
-            var menu=new ContextMenu {FontFamily=UI,FontSize=14,Template=popover,MinWidth=180,
-                MaxHeight=520,HasDropShadow=false,OverridesDefaultStyle=true, Background=Brush(theme==null ? "#F8F7FF" : theme.Dock),
+                </Border></ControlTemplate>";
+            if(popover==null) popover=Template<ControlTemplate>(markup);
+            if(compact && compactPopover==null) compactPopover=Template<ControlTemplate>(markup.Replace("'Auto'", "'Hidden'"));
+            var menu=new ContextMenu {FontFamily=UI,FontSize=14,Template=compact ? compactPopover : popover,MinWidth=180,
+                MaxHeight=compact ? 650 : 520,StaysOpen=false,HasDropShadow=false,OverridesDefaultStyle=true, Background=Brush(theme==null ? "#F8F7FF" : theme.Dock),
                 BorderBrush=Brush(theme==null ? Line : theme.Border),Foreground=Brush(theme==null ? Ink : theme.Ink),
                 Tag=Brush(theme==null ? "#EAE6FE" : theme.Tint) };
             SetTextRendering(menu);return menu;
         }
         public static void Item(ContextMenu menu, string name, Action click)
         {
-            if(menuRow==null) menuRow=Template<ControlTemplate>(@"<ControlTemplate TargetType='MenuItem'>
+            const string markup=@"<ControlTemplate TargetType='MenuItem'>
                 <Border x:Name='Row' CornerRadius='8' Padding='12,7' Background='Transparent'>
                     <ContentPresenter ContentSource='Header' RecognizesAccessKey='True'/>
                 </Border><ControlTemplate.Triggers>
                     <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Row' Property='Background' Value='{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}'/></Trigger>
                     <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.48'/></Trigger>
-                </ControlTemplate.Triggers></ControlTemplate>");
-            var item = new MenuItem { Header = name, Foreground=menu.Foreground, Template=menuRow,Tag=menu.Tag };
+                </ControlTemplate.Triggers></ControlTemplate>";
+            if(menuRow==null) menuRow=Template<ControlTemplate>(markup);
+            bool compact=compactPopover!=null && menu.Template==compactPopover;
+            if(compact && compactMenuRow==null) compactMenuRow=Template<ControlTemplate>(markup.Replace("12,7","12,4"));
+            var item = new MenuItem { Header = name, Foreground=menu.Foreground, Template=compact ? compactMenuRow : menuRow,Tag=menu.Tag };
             item.Click += delegate { click(); }; menu.Items.Add(item);
         }
         public static void Pop(ContextMenu menu)

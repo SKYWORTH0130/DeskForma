@@ -172,6 +172,7 @@ namespace DeskForma
         public int Version = CurrentVersion, Active;
         public bool Muted;
         public bool AlwaysShowToolbar;
+        public bool WelcomePending;
         public bool PageGesturesEnabled=true;
         public AmbientOptions AmbientLayout=new AmbientOptions();
         public List<Layout> Layouts = new List<Layout>();
@@ -282,7 +283,9 @@ namespace DeskForma
                 return backup;
             }
             if (recovered) Notice = "数据文件无法读取。原文件会保存在数据目录，已打开初始布局。";
-            return Workspace.FirstRun();
+            var initial=Workspace.FirstRun();
+            initial.WelcomePending=!recovered;
+            return initial;
         }
         public void Save(Workspace state)
         {

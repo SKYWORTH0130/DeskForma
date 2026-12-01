@@ -16,12 +16,17 @@ namespace DeskForma
 {
     static class Program
     {
-        [STAThread] public static void Main()
+        [STAThread] public static void Main(string[] args)
         {
             bool first;
             using (var mutex = new Mutex(true, @"Local\DeskForma.Studio.1", out first))
             {
-                if (!first) { MessageBox.Show("桌构已在运行。右键通知区域的桌构图标可以管理桌面。", "DeskForma"); return; }
+                if (!first)
+                {
+                    if (!args.Contains("--startup"))
+                        MessageBox.Show("桌构已在运行。右键通知区域的桌构图标可以管理桌面。", "DeskForma");
+                    return;
+                }
                 try
                 {
                     var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -66,7 +71,7 @@ namespace DeskForma
             trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetEntryAssembly().Location);
             tray = new Forms.NotifyIcon { Visible = true, Icon = trayIcon ?? System.Drawing.SystemIcons.Application, Text = "DeskForma · 桌构" };
             tray.MouseUp+=(s,e)=>{
-                if(e.Button==Forms.MouseButtons.Right) app.Dispatcher.BeginInvoke(new Action(()=>V.Pop(BuildTrayMenu())));
+                if(e.Button==Forms.MouseButtons.Right) app.Dispatcher.BeginInvoke(new Action(OpenTrayMenu));
             };
             tray.MouseDoubleClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) ToggleVisibility();};
             desktop = new DesktopLayer(() => { Arrange(); Pulse(); }, () => SetEditing(!Editing),Ambient,ToggleWallpaperPage);
@@ -84,6 +89,8 @@ namespace DeskForma
             Changed();
             if (!String.IsNullOrEmpty(store.Notice)) Tell(store.Notice);
             if (!desktop.HotKeyReady) Tell("Ctrl+Alt+D 已被占用。可从托盘编辑。");
+            if (State.WelcomePending)
+                app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(ShowWelcome));
         }
         void DisplayChanged(object sender, EventArgs e) { app.Dispatcher.BeginInvoke(new Action(Reflow)); }
         void PreferencesChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -243,8 +250,8 @@ namespace DeskForma
         }
         internal ContextMenu BuildTrayMenu()
         {
-            var menu=V.Menu(DeskTheme.For(State.Current.Theme));
-            menu.MinWidth=218;
+            var menu=V.Menu(DeskTheme.For(State.Current.Theme), compact:true);
+            menu.MinWidth=254;
             V.Item(menu,hidden || wallpaperPage ? "显示桌面组件" : "隐藏桌面组件",ToggleVisibility);
             V.Item(menu,Editing ? "完成编辑" : "编辑桌面     Ctrl+Alt+D",()=>SetEditing(!Editing));
             V.Item(menu,dock!=null && dock.IsVisible ? "收起工具栏" : "显示工具栏",ToggleDock);
@@ -263,6 +270,9 @@ namespace DeskForma
             if(!State.Current.Tiles.Any(t=>t.Kind==Kind.AmbientEntry))
                 V.Item(menu,"添加桌面息屏入口",()=>AddTile(Tile.New(Kind.AmbientEntry,0,0)));
             V.Item(menu,"息屏小组件设置…",AmbientSettings);
+            menu.Items.Add(new Separator());
+            V.Item(menu,"新手引导…",ShowWelcome);
+            AddTrayPreferences(menu);
             V.Item(menu,"退出桌构",Quit);
             return menu;
         }
@@ -462,6 +472,7 @@ namespace DeskForma
         void Dispose()
         {
             quitting=true; save.Stop(); tick.Stop();
+            if (trayMenu != null) trayMenu.IsOpen=false;
             StopPageTransition();
             desktopIcons.Release();
             liveFolders.Dispose();
