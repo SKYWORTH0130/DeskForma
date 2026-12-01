@@ -31,6 +31,7 @@ namespace DeskForma
         public List<Entry> Entries = new List<Entry>();
         public double X, Y, Width = 264, Height = 208;
         public bool Locked, Alternate, CustomOpacity;
+        public bool HideClockHeader, HideClockArt, HideEntryNames;
         public ThemeId Theme;
         public AlarmState Alarm;
         public int Opacity = 96;
@@ -39,8 +40,19 @@ namespace DeskForma
         {
             if(String.IsNullOrWhiteSpace(target) || Entries.Any(e=>String.Equals(e.Target,target,StringComparison.OrdinalIgnoreCase))) return;
             var name=Launcher.Web(target) ? new Uri(target).Host : Path.GetFileName(target.TrimEnd('\\','/'));
-            if(String.Equals(Path.GetExtension(name),".lnk",StringComparison.OrdinalIgnoreCase)) name=Path.GetFileNameWithoutExtension(name);
+            var extension=Path.GetExtension(name);
+            if(String.Equals(extension,".lnk",StringComparison.OrdinalIgnoreCase) || String.Equals(extension,".url",StringComparison.OrdinalIgnoreCase))
+                name=Path.GetFileNameWithoutExtension(name);
             Entries.Add(new Entry(String.IsNullOrEmpty(name) ? target : name,target));
+        }
+        public bool MoveEntry(Entry entry,int index)
+        {
+            int old=Entries.IndexOf(entry);
+            if(old<0) return false;
+            int next=Math.Max(0,Math.Min(Entries.Count-1,index));
+            if(old==next) return false;
+            Entries.RemoveAt(old);Entries.Insert(next,entry);
+            return true;
         }
         public Tile Copy()
         {
@@ -118,7 +130,7 @@ namespace DeskForma
 
     public class Workspace
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
         public int Version = CurrentVersion, Active;
         public bool Muted;
         public bool AlwaysShowToolbar;

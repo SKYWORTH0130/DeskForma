@@ -60,7 +60,8 @@ namespace DeskForma
             frame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") {
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             var label = new FrameworkElementFactory(typeof(ContentPresenter));
-            label.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 3, 6, 3));
+            label.SetBinding(FrameworkElement.MarginProperty,new System.Windows.Data.Binding("Padding") {
+                RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             label.SetBinding(FrameworkElement.HorizontalAlignmentProperty,new System.Windows.Data.Binding("HorizontalContentAlignment") {
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
@@ -83,7 +84,8 @@ namespace DeskForma
         public static Button Button(object content, Action click, string hint, string fill = "#00000000",string hover = "#33878A9D")
         {
             var button = new Button { Content = content, Background = Brush(fill), Template = ButtonTemplate(), Cursor = Cursors.Hand,
-                ToolTip = hint, FontFamily = UI, MinHeight = 26, HorizontalContentAlignment=HorizontalAlignment.Center,Tag=Brush(hover) };
+                ToolTip = hint, FontFamily = UI, MinHeight = 26, Padding=new Thickness(6,3,6,3),
+                HorizontalContentAlignment=HorizontalAlignment.Center,Tag=Brush(hover) };
             System.Windows.Automation.AutomationProperties.SetName(button, hint);
             button.Click += delegate { click(); }; return button;
         }
@@ -125,6 +127,31 @@ namespace DeskForma
         public static void DockBottom(DockPanel dock, UIElement child)
         {
             DockPanel.SetDock(child, Dock.Bottom); dock.Children.Add(child);
+        }
+        static ControlTemplate compactScrollbar;
+        public static void CompactScrollbars(ScrollViewer container,DeskTheme theme)
+        {
+            if(compactScrollbar==null) compactScrollbar=Template<ControlTemplate>(@"<ControlTemplate TargetType='ScrollBar'>
+                <Border Background='Transparent' Padding='1,2'>
+                    <Track x:Name='PART_Track' IsDirectionReversed='True'>
+                        <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'>
+                            <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template>
+                        </RepeatButton></Track.DecreaseRepeatButton>
+                        <Track.Thumb><Thumb MinHeight='12'>
+                            <Thumb.Template><ControlTemplate TargetType='Thumb'>
+                                <Border CornerRadius='2' Opacity='.7' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}'/>
+                            </ControlTemplate></Thumb.Template>
+                        </Thumb></Track.Thumb>
+                        <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'>
+                            <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template>
+                        </RepeatButton></Track.IncreaseRepeatButton>
+                    </Track>
+                </Border></ControlTemplate>");
+            var style=new Style(typeof(ScrollBar));
+            style.Setters.Add(new Setter(FrameworkElement.WidthProperty,6.0));
+            style.Setters.Add(new Setter(Control.ForegroundProperty,Brush(theme.Muted)));
+            style.Setters.Add(new Setter(Control.TemplateProperty,compactScrollbar));
+            container.Resources[typeof(ScrollBar)]=style;
         }
         public static DockPanel Header(string title, string symbol, string ink, UIElement action,DeskTheme theme=null)
         {

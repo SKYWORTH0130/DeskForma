@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
@@ -74,7 +76,7 @@ namespace DeskForma
             Check(old.Tasks.Single().Text=="准备提案" && recovered.Notice.Length>0,"Corrupt primary recovers previous snapshot");
             recovered.Save(old);Check(Directory.GetFiles(folder,"*.damaged-*").Length==1 && File.Exists(Path.Combine(folder,"workspace.xml.bak")),"Recovery retains corrupt original and healthy backup");
             var path=Path.Combine(folder,"workspace.xml");
-            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>3</Version>","<Version>4</Version>"));
+            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>4</Version>","<Version>5</Version>"));
             bool newer=false;try{store.Load();}catch(NotSupportedException){newer=true;}
             Check(newer,"Newer data version is protected");
             Check(Launcher.Web("https://example.com") && !Launcher.Web("javascript:alert(1)"),"Web entries accept HTTP(S)");
@@ -133,6 +135,21 @@ namespace DeskForma
             Check(DeskTheme.For(ThemeId.Glass).CardOpacity(legacy)==68,"Glass palette uses its own opacity by default");
             Check(again.Current.DockX==.36 && again.Current.DockY==.5 && again.Current.Copy("工具栏").DockX==.36 &&
                 DeskTheme.For(again.Current.Theme).CardOpacity(again.Current.Tiles[1])==38.42,"Dock position and fractional opacity survive restart");
+            var icons=s.Current.Tiles.Single(t=>t.Kind==Kind.Folder);
+            var item=icons.Entries[0];
+            Check(icons.MoveEntry(item,icons.Entries.Count-1) && icons.Entries.Last()==item &&
+                icons.MoveEntry(item,0) && icons.Entries[0]==item,"Folder entry drops support moving in both directions");
+            icons.HideEntryNames=true;legacy.HideClockHeader=true;legacy.HideClockArt=true;
+            store.Save(s);
+            var prefs=store.Load().Current.Tiles;
+            Check(prefs.Single(t=>t.Kind==Kind.Folder).HideEntryNames && prefs.Single(t=>t.Kind==Kind.Clock).HideClockHeader &&
+                prefs.Single(t=>t.Kind==Kind.Clock).HideClockArt,"Folder labels and clock display toggles persist");
+            Check(LunarDate.For(new DateTime(2024,2,10)).Festival=="春节" && LunarDate.For(new DateTime(2024,2,9)).Festival=="除夕",
+                "Lunar calendar marks Spring Festival and the previous New Year's Eve");
+            var leap=LunarDate.For(new DateTime(2025,7,25));
+            Check(leap.Month=="闰六月" && leap.Day=="初一" && LunarDate.For(new DateTime(1800,1,1)).Description=="",
+                "Lunar month numbers account for leap months and dates outside the supported range");
+            TestShortcutIcons(folder);
             File.WriteAllText(path,"<Workspace><Version>1</Version><Layouts><Layout><Name>旧版</Name><Tiles><Tile><Kind>Clock</Kind><Alternate>true</Alternate></Tile></Tiles></Layout></Layouts></Workspace>");
             var migrated=store.Load();
             Check(migrated.Version==Workspace.CurrentVersion && migrated.Current.Name=="旧版" &&
@@ -142,6 +159,47 @@ namespace DeskForma
             var upgraded=store.Load().Alarms.Single().Alarm;
             Check(upgraded.DurationSeconds==90 && upgraded.Entries.Single().Minute==525 && upgraded.Entries[0].Daily &&
                 upgraded.Entries[0].Enabled,"Version-two single alarm carries its schedule into the new list");
+        }
+        static void TestShortcutIcons(string folder)
+        {
+            var notepad=Path.Combine(Environment.SystemDirectory,"notepad.exe");
+            var calc=Path.Combine(Environment.SystemDirectory,"calc.exe");
+            string shortcut=Path.Combine(folder,"test editor.lnk");
+            var shellType=Type.GetTypeFromProgID("WScript.Shell",true);
+            var shell=Activator.CreateInstance(shellType);
+            object link=null;
+            try
+            {
+                link=shellType.InvokeMember("CreateShortcut",BindingFlags.InvokeMethod,null,shell,new object[]{shortcut});
+                var linkType=link.GetType();
+                linkType.InvokeMember("TargetPath",BindingFlags.SetProperty,null,link,new object[]{notepad});
+                linkType.InvokeMember("Save",BindingFlags.InvokeMethod,null,link,new object[0]);
+            }
+            finally
+            {
+                if(link!=null) Marshal.FinalReleaseComObject(link);
+                Marshal.FinalReleaseComObject(shell);
+            }
+            var app=Launcher.Icon(notepad) as BitmapSource;
+            var shortcutIcon=Launcher.Icon(shortcut) as BitmapSource;
+            Check(app!=null && shortcutIcon!=null && Pixels(app).SequenceEqual(Pixels(shortcutIcon)),
+                "Windows shortcut uses the target icon without an arrow overlay");
+            string url=Path.Combine(folder,"music.url");
+            File.WriteAllText(url,"[InternetShortcut]\nURL=https://example.com\nIconFile="+notepad+"\nIconIndex=0\n");
+            var initial=Launcher.Icon(url) as BitmapSource;
+            Check(initial!=null && Pixels(app).SequenceEqual(Pixels(initial)),"Internet shortcut uses its configured local icon");
+            File.WriteAllText(url,"[InternetShortcut]\nURL=https://example.com\nIconFile="+calc+"\nIconIndex=0\n");
+            File.SetLastWriteTimeUtc(url,DateTime.UtcNow.AddSeconds(2));
+            var changed=Launcher.Icon(url) as BitmapSource;
+            Check(changed!=null && !Pixels(initial).SequenceEqual(Pixels(changed)),"Edited shortcut metadata invalidates the live icon");
+        }
+        static byte[] Pixels(BitmapSource source)
+        {
+            var bitmap=new FormatConvertedBitmap(source,PixelFormats.Bgra32,null,0);
+            int stride=bitmap.PixelWidth*4;
+            var data=new byte[stride*bitmap.PixelHeight];
+            bitmap.CopyPixels(data,stride,0);
+            return data;
         }
         static void Desktop(string folder)
         {
@@ -185,6 +243,11 @@ namespace DeskForma
             folderTile.Include(target);folderTile.Include(target);
             Check(folderTile.Entries.Count(e=>e.Target==target)==1 && File.ReadAllText(target)=="keep this file","Folder references deduplicate without modifying the original");
             folderTile.Entries.RemoveAt(folderTile.Entries.Count-1);
+            TestCalendar(app,windows.Single(w=>w.Title.EndsWith("日历")));
+            for(int i=1;i<=12;i++) folderTile.Entries.Add(new Entry("演示入口 "+i,"https://example.com/"+i));
+            studio.Refresh(Kind.Folder);Pump(120);
+            var folderWindow=windows.Single(w=>w.Title.EndsWith("常用工具"));
+            TestFolderGallery(app,folderWindow,folderTile);
             var taskButton=Find<Button>(windows.Single(w=>w.Title.EndsWith("待办事项"))).First(b=>b.ToolTip.ToString()=="添加待办");
             Check(taskButton.IsEnabled,"Task creation control is enabled");
             PresentDialog(app,"添加待办",()=>taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),"task-dialog.png");
@@ -204,12 +267,22 @@ namespace DeskForma
             state.Focus.Rest=false;state.Focus.Reset();studio.Refresh(Kind.Focus);
             Pump(100);
             TestFocusSettings(app,focusWindow,state.Focus);
-            studio.SetEditing(true);Pump(150);
+            var clockBefore=windows.Single(w=>w.Title.EndsWith("时钟"));
+            TestLongPress(studio,clockBefore);
             Check(app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("桌面工具栏")).IsVisible,"Entering edit mode restores the toolbar");
             Check(app.Windows.Cast<Window>().Where(w=>w.Title.StartsWith("桌构 · ")).Count(w=>Find<System.Windows.Controls.Primitives.Thumb>(w).Any())==6,
                 "Edit handles appear on every widget independently of the dock");
             studio.ApplyTheme(ThemeId.Sand);Pump(100);
             var clock=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("时钟"));
+            var editingFolder=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("常用工具"));
+            var scroll=Find<ScrollViewer>(editingFolder).Single();
+            scroll.ScrollToBottom();Pump(100);
+            var add=Find<Button>(editingFolder).Single(b=>Equals(b.ToolTip,"添加入口"));
+            Point center=add.TranslatePoint(new Point(add.ActualWidth/2,add.ActualHeight/2),editingFolder);
+            var hit=editingFolder.InputHitTest(center) as DependencyObject;
+            while(hit!=null && hit!=add) hit=VisualTreeHelper.GetParent(hit);
+            Check(hit==add && editingFolder.AllowDrop && scroll.ScrollableHeight>0,
+                "The edit overlay leaves the overflow folder's add button and drop target reachable");
             Check(Find<Border>(clock).Any(b=>b.BorderBrush==V.Brush(DeskTheme.For(ThemeId.Sand).Accent)) &&
                 !Find<TextBlock>(clock).Any(t=>t.Text=="拖动移动"),"Edit outline follows the live theme with no text over the card");
             Preview(app,studio,"editor-preview.png");
@@ -218,6 +291,13 @@ namespace DeskForma
                 Find<CheckBox>(dialog).First(c=>Equals(c.Content,"使用主题的不透明度")).IsChecked=false;
                 Find<Slider>(dialog).Single(s=>s.Maximum==100).Value=37.25;
                 Check(Find<Border>(clock).Any(b=>Math.Abs(b.Opacity-.3725)<.000001),"Fractional opacity previews on the desktop before saving");
+                foreach(var toggle in Find<CheckBox>(dialog).Where(c=>Equals(c.Content,"隐藏时钟标题和图标") || Equals(c.Content,"隐藏轨道装饰")))
+                {
+                    toggle.IsChecked=true;toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                }
+                Pump(80);
+                Check(!Find<TextBlock>(clock).Any(t=>t.Text=="时钟") && !Find<Orbit>(clock).Any(),
+                    "Clock header and artwork can be hidden independently in the live preview");
             });
             Check(!Find<Border>(clock).Any(b=>Math.Abs(b.Opacity-.3725)<.000001),"Closing settings restores the pre-preview look");
             var snap=Snapping.Move(new Rect(276,4,264,208),new Rect(-20,-50,1000,700),new[]{new Rect(0,0,264,208)},16,false,true);
@@ -268,6 +348,75 @@ namespace DeskForma
             timer.Start();
             try {open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
             Check(focus.Minutes==51 && focus.RestMinutes==10,"Focus preset and numeric steppers update durations");
+        }
+        static void TestLongPress(Studio studio,Window clock)
+        {
+            Action<RoutedEvent> press=message=>clock.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left)
+                {RoutedEvent=message});
+            press(UIElement.PreviewMouseLeftButtonDownEvent);press(UIElement.PreviewMouseLeftButtonUpEvent);
+            Pump(620);
+            Check(!studio.Editing,"A short click does not enter edit mode");
+            press(UIElement.PreviewMouseLeftButtonDownEvent);
+            Pump(640);
+            Check(studio.Editing,"Holding a card enters edit mode through the normal path");
+            Pump(120);
+        }
+        static void TestCalendar(Application app,Window widget)
+        {
+            Pump(80);
+            var today=DateTime.Today;
+            var button=Find<Button>(widget).Single(b=> (b.ToolTip as string ?? "").StartsWith(today.ToString("M 月 d 日")+"  "));
+            Check(Find<TextBlock>(button).Any(t=>t.Text==LunarDate.For(today).ShortLabel),"Month cells include their lunar labels");
+            RecordWindow(widget,"calendar-preview.png");
+            Exception trouble=null;
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(190)};
+            timer.Tick+=delegate {
+                timer.Stop();
+                var dialog=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith("日期详情"));
+                if(dialog==null) return;
+                try
+                {
+                    Check(Find<TextBlock>(dialog).Any(t=>t.Text==LunarDate.For(today).Description),"Date details show the full lunar date");
+                    var next=Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"后一天"));
+                    next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(70);
+                    Check(Find<TextBlock>(dialog).Any(t=>t.Text==LunarDate.For(today.AddDays(1)).Description),"Date details can navigate to the next day");
+                    RecordWindow(dialog,"date-preview.png");
+                }
+                catch(Exception ex) {trouble=ex;}
+                finally {dialog.Close();}
+            };
+            timer.Start();
+            try {button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
+            if(trouble!=null) throw trouble;
+        }
+        static void TestFolderGallery(Application app,Window widget,Tile folder)
+        {
+            var opener=Find<Button>(widget).Single(b=>Equals(b.ToolTip,"展开文件夹"));
+            Check(Find<ScrollViewer>(widget).Single().ScrollableHeight>0 &&
+                Find<Button>(widget).Any(b=>(b.ToolTip as string ?? "").StartsWith("演示入口 12")),
+                "Folder card keeps later entries in its scrollable icon grid");
+            Exception trouble=null;
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(195)};
+            timer.Tick+=delegate {
+                timer.Stop();
+                var dialog=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith(folder.Title));
+                if(dialog==null) return;
+                try
+                {
+                    RecordWindow(dialog,"folder-preview.png");
+                    Check(Find<Border>(dialog).Count(b=>b.AllowDrop)>=folder.Entries.Count,
+                        "Folder gallery gives every icon a direct reorder target");
+                    var toggle=Find<CheckBox>(dialog).Single(c=>Equals(c.Content,"显示图标名称"));
+                    toggle.IsChecked=false;toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));Pump(120);
+                    Check(folder.HideEntryNames && !Find<TextBlock>(widget).Any(t=>t.Text=="记事本"),
+                        "Gallery name toggle immediately switches the desktop card to icon-only mode");
+                }
+                catch(Exception ex) {trouble=ex;}
+                finally {dialog.Close();}
+            };
+            timer.Start();
+            try {opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
+            if(trouble!=null) throw trouble;
         }
         static void TestAlarmSettings(Application app,Window widget,AlarmState alarm)
         {

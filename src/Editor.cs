@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace DeskForma
 {
@@ -83,6 +85,36 @@ namespace DeskForma
 
     sealed partial class TileWindow
     {
+        void InstallLongPress()
+        {
+            var hold=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(550)};
+            Point start=new Point();
+            Stylus.SetIsPressAndHoldEnabled(Window,false);
+            Window.PreviewMouseLeftButtonDown+=(s,e)=>{
+                if(studio.Editing || e.ClickCount!=1 || UsesPointer(e.OriginalSource as DependencyObject)) return;
+                start=e.GetPosition(Window);hold.Start();
+            };
+            Window.PreviewMouseMove+=(s,e)=>{
+                if(!hold.IsEnabled) return;
+                var delta=e.GetPosition(Window)-start;
+                if(Math.Abs(delta.X)>SystemParameters.MinimumHorizontalDragDistance ||
+                    Math.Abs(delta.Y)>SystemParameters.MinimumVerticalDragDistance) hold.Stop();
+            };
+            Window.PreviewMouseLeftButtonUp+=(s,e)=>hold.Stop();
+            Window.MouseLeave+=(s,e)=>hold.Stop();
+            Window.Deactivated+=(s,e)=>hold.Stop();
+            Window.Closed+=(s,e)=>hold.Stop();
+            hold.Tick+=(s,e)=>{
+                hold.Stop();
+                if(!studio.Editing && Window.IsVisible) studio.SetEditing(true);
+            };
+        }
+        static bool UsesPointer(DependencyObject source)
+        {
+            for(var node=source;node!=null;node=node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+                if(node is ButtonBase || node is TextBox || node is Thumb || node is ScrollBar) return true;
+            return false;
+        }
         void BindDrag(System.Windows.Controls.Primitives.Thumb thumb,bool resize)
         {
             Point origin=new Point();

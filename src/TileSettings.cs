@@ -10,7 +10,8 @@ namespace DeskForma
         void Settings()
         {
             StackPanel panel;
-            var dialog=V.Dialog("组件设置",440,565,out panel);
+            double height=Tile.Kind==Kind.Clock ? 630 : Tile.Kind==Kind.Folder ? 595 : 565;
+            var dialog=V.Dialog("组件设置",440,height,out panel);
             var position=studio.Grid.Beside(new Rect(Window.Left,Window.Top,Window.Width,Window.Height),new Size(dialog.Width,dialog.Height));
             dialog.WindowStartupLocation=WindowStartupLocation.Manual;dialog.Left=position.X;dialog.Top=position.Y;
             var swatch=new Grid {Height=76};
@@ -53,6 +54,11 @@ namespace DeskForma
             var locked=new CheckBox {Content="锁定组件位置和尺寸",Foreground=V.Brush(V.Ink),
                 IsChecked=Tile.Locked,Margin=new Thickness(0,10,0,0)};
             panel.Children.Add(locked);
+            var hideClock=SettingToggle("隐藏时钟标题和图标",Tile.HideClockHeader);
+            var hideArt=SettingToggle("隐藏轨道装饰",Tile.HideClockArt);
+            var hideNames=SettingToggle("隐藏文件夹图标名称",Tile.HideEntryNames);
+            if(Tile.Kind==Kind.Clock) {panel.Children.Add(hideClock);panel.Children.Add(hideArt);}
+            if(Tile.Kind==Kind.Folder) panel.Children.Add(hideNames);
 
             DeskTheme previous=null;
             Action update=()=>{
@@ -73,13 +79,15 @@ namespace DeskForma
                 title.Text=String.IsNullOrWhiteSpace(name.Text) ? Tile.Title : name.Text.Trim();
                 sample.Opacity=amount/100.0;
                 percentage.Text=amount.ToString("0.#")+"%";
-                PreviewAppearance(selected,amount);
+                if(Tile.Kind==Kind.Clock) PreviewAppearance(selected,amount,hideClock.IsChecked==true,hideArt.IsChecked==true);
+                else PreviewAppearance(selected,amount);
             };
             name.TextChanged+=delegate {update();};
             themes.SelectionChanged+=delegate {update();};
             opacity.ValueChanged+=delegate {update();};
             follow.Checked+=delegate {update();};
             follow.Unchecked+=delegate {update();};
+            hideClock.Click+=delegate {update();};hideArt.Click+=delegate {update();};
             update();
 
             var actions=V.Actions();panel.Children.Add(actions);
@@ -91,6 +99,8 @@ namespace DeskForma
                 Tile.ExactOpacity=Tile.CustomOpacity ? opacity.Value : -1;
                 Tile.Opacity=Tile.CustomOpacity ? (int)Math.Round(opacity.Value) : 96;
                 Tile.Locked=locked.IsChecked==true;Window.Title="桌构 · "+Tile.Title;
+                Tile.HideClockHeader=hideClock.IsChecked==true;Tile.HideClockArt=hideArt.IsChecked==true;
+                Tile.HideEntryNames=hideNames.IsChecked==true;
                 studio.Changed();dialog.DialogResult=true;
             },true);
             save.IsDefault=true;actions.Children.Add(save);
@@ -98,6 +108,10 @@ namespace DeskForma
             try {saved=dialog.ShowDialog()==true;}
             finally {ClearAppearancePreview();}
             if(saved) Draw();
+        }
+        static CheckBox SettingToggle(string label,bool value)
+        {
+            return new CheckBox {Content=label,IsChecked=value,Foreground=V.Brush(V.Ink),Margin=new Thickness(0,8,0,0)};
         }
     }
 }

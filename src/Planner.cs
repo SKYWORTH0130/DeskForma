@@ -38,13 +38,29 @@ namespace DeskForma
             });
             V.Pop(menu);
         }
-        public void Day(DateTime day)
+        public DateTime Day(DateTime day)
         {
             StackPanel body;
-            var win=V.Dialog(day.ToString("yyyy 年 M 月 d 日"),420,370,out body);
+            var win=V.Dialog("日期详情",454,460,out body);
+            var summary=new StackPanel();
+            var solar=V.Text("",22,V.Ink);solar.FontWeight=FontWeights.SemiBold;summary.Children.Add(solar);
+            var lunar=V.Text("",13,V.Soft);lunar.Margin=new Thickness(0,4,0,0);summary.Children.Add(lunar);
+            var festival=V.Text("",13,V.Accent);festival.Margin=new Thickness(0,3,0,0);summary.Children.Add(festival);
+            var nav=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,10,0,8)};
             var rows=new StackPanel();body.Children.Add(rows);
             Action refresh=null;
+            TimeFields.Preset(nav,"前一天",()=>{if(day.Date>DateTime.MinValue.Date) day=day.AddDays(-1);refresh();});
+            TimeFields.Preset(nav,"今天",()=>{day=DateTime.Today;refresh();});
+            TimeFields.Preset(nav,"后一天",()=>{if(day.Date<DateTime.MaxValue.Date) day=day.AddDays(1);refresh();});
+            body.Children.Insert(0,nav);
+            body.Children.Insert(0,V.Box(summary,V.Quiet,12,13));
             refresh=delegate {
+                var details=LunarDate.For(day);
+                solar.Text=day.ToString("yyyy 年 M 月 d 日  dddd",System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
+                lunar.Text=details.Description;
+                lunar.Visibility=lunar.Text.Length>0 ? Visibility.Visible : Visibility.Collapsed;
+                festival.Text=details.Festival;
+                festival.Visibility=festival.Text.Length>0 ? Visibility.Visible : Visibility.Collapsed;
                 rows.Children.Clear();
                 var entries=State.Events.Where(e=>e.Day.Date==day.Date).OrderBy(e=>e.Minute).ToArray();
                 var due=State.Tasks.Where(t=>t.Due==day.Date).OrderBy(t=>t.Done).ToList();
@@ -74,6 +90,7 @@ namespace DeskForma
                 var item=new Agenda {Day=day.Date};
                 if(EditEvent(item)) {State.Events.Add(item);Changed();Pulse();refresh();}
             }));refresh();win.ShowDialog();Refresh(Kind.Calendar);
+            return day;
         }
         bool EditEvent(Agenda item)
         {
