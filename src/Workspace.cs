@@ -7,13 +7,15 @@ using System.Xml.Serialization;
 
 namespace DeskForma
 {
-    public enum Kind { Clock, Folder, Tasks, Focus, Note, Calendar, Alarm }
+    public enum Kind { Clock, Folder, Tasks, Focus, Note, Calendar, Alarm, AmbientEntry }
     public enum ThemeId { Inherit, Night, Fog, Moss, Sand, Glass }
+    public enum FolderMode { Shortcuts, Directory, Desktop, Collection }
+    public enum FolderCategory { All, Applications, Files, Folders, Unsorted }
 
     public static class Catalog
     {
-        public static readonly string[] Names = { "时钟", "大文件夹", "待办事项", "专注计时", "便签", "日历", "计时器与闹钟" };
-        public static readonly string[] Symbols = { "\uE917", "\uE8B7", "\uE9D5", "\uE916", "\uE70B", "\uE787", "\uEA8F" };
+        public static readonly string[] Names = { "时钟", "大文件夹", "待办事项", "专注计时", "便签", "日历", "计时器与闹钟", "息屏入口" };
+        public static readonly string[] Symbols = { "\uE917", "\uE8B7", "\uE9D5", "\uE916", "\uE70B", "\uE787", "\uEA8F", "\uE7E8" };
         public static string Name(Kind kind) { return Names[(int)kind]; }
         public static string Symbol(Kind kind) { return Symbols[(int)kind]; }
     }
@@ -26,13 +28,23 @@ namespace DeskForma
     }
     public class Tile
     {
+        internal const double AmbientEntryWidth=104,AmbientEntryHeight=52;
         public Kind Kind;
         public string Title = "", Note = "";
+        public string NoteTitle="", ActiveMemoId="";
+        public bool NotePinned;
+        public DateTime NoteUpdated;
+        public List<Memo> Memos=new List<Memo>();
         public List<Entry> Entries = new List<Entry>();
         public double X, Y, Width = 264, Height = 208;
         public bool Locked, Alternate, CustomOpacity;
         public bool HideClockHeader, HideClockArt, HideEntryNames;
-        public bool ShowCalendarLunar, WeatherEnabled;
+        public bool ShowCalendarLunar, WeatherEnabled, FolderListView;
+        public string FolderId=Guid.NewGuid().ToString("N"), FolderPath="", FolderKeywords="";
+        public string CollectionId="";
+        public FolderMode FolderMode;
+        public FolderCategory FolderCategory;
+        public double FolderDensity=-1;
         public WeatherCity ClockCity;
         public ThemeId Theme;
         public AlarmState Alarm;
@@ -59,14 +71,18 @@ namespace DeskForma
         public Tile Copy()
         {
             var copy = (Tile)MemberwiseClone();
+            copy.FolderId=Guid.NewGuid().ToString("N");
             copy.Entries = Entries.Select(e => new Entry(e.Name, e.Target)).ToList();
+            copy.Memos=Memos.Select(m=>m.Copy()).ToList();
             if(ClockCity!=null) copy.ClockCity=new WeatherCity {Name=ClockCity.Name,Latitude=ClockCity.Latitude,Longitude=ClockCity.Longitude};
             if (Alarm != null) copy.Alarm = Alarm.CopySettings();
             return copy;
         }
         public static Tile New(Kind kind, double x, double y)
         {
-            return new Tile { Kind = kind, Title = Catalog.Name(kind), X = x, Y = y, Alarm = kind==Kind.Alarm ? new AlarmState() : null };
+            var tile=new Tile {Kind=kind,Title=Catalog.Name(kind),X=x,Y=y,Alarm=kind==Kind.Alarm ? new AlarmState() : null};
+            if(kind==Kind.AmbientEntry) {tile.Width=AmbientEntryWidth;tile.Height=AmbientEntryHeight;}
+            return tile;
         }
     }
     public class Layout
@@ -76,30 +92,49 @@ namespace DeskForma
         public bool FreePlacement;
         public ThemeId Theme = ThemeId.Night;
         public double DockX = -1, DockY = -1;
+        public double CardRadius=19, FolderDensity=50;
+        public List<DesktopAssignment> DesktopAssignments=new List<DesktopAssignment>();
         public List<Tile> Tiles = new List<Tile>();
         public Layout Copy(string name)
         {
-            return new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Theme = Theme,
-                DockX = DockX, DockY = DockY,
+            var layout=new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Theme = Theme,
+                DockX = DockX, DockY = DockY, CardRadius=CardRadius, FolderDensity=FolderDensity,
                 Tiles = Tiles.Select(w => w.Copy()).ToList() };
+            var ids=Tiles.Select((tile,index)=>new {tile.FolderId,NewId=layout.Tiles[index].FolderId})
+                .GroupBy(pair=>pair.FolderId).ToDictionary(group=>group.Key,group=>group.First().NewId);
+            foreach(var assignment in DesktopAssignments.Where(item=>ids.ContainsKey(item.FolderId)))
+                layout.DesktopAssignments.Add(new DesktopAssignment {Path=assignment.Path,FolderId=ids[assignment.FolderId]});
+            return layout;
         }
     }
     public class Todo
     {
         public string Id = Guid.NewGuid().ToString("N"), Text = "";
-        public bool Done;
-        public DateTime Completed, Due;
+        public string Details="";
+        public bool Done, Important, Reminded;
+        public DateTime Completed, Due, ReminderUtc;
+        public List<TodoStep> Steps=new List<TodoStep>();
     }
-    public class Agenda
+    public class TodoStep
+    {
+        public string Text="";
+        public bool Done;
+    }
+    public enum AgendaKind { Event, Birthday, Anniversary, Countdown }
+    public partial class Agenda
     {
         public DateTime Day;
         public string Text = "";
         // Negative minutes denote an all-day event, including data from the first schema.
         public int Minute = -1, Lead = -1;
         public bool Notified;
+        public AgendaKind Category;
+        public bool EveryYear;
+        public DateTime LastNotifiedDay;
+        public string Details="";
         [XmlIgnore] public DateTime AlertUtc
         {
-            get { return Day.Date.AddMinutes(Math.Max(0,Minute)).AddMinutes(-Math.Max(0,Lead)).ToUniversalTime(); }
+            get { return AlertFor(Day); }
         }
     }
     public class Session
@@ -133,10 +168,12 @@ namespace DeskForma
 
     public class Workspace
     {
-        public const int CurrentVersion = 5;
+        public const int CurrentVersion = 12;
         public int Version = CurrentVersion, Active;
         public bool Muted;
         public bool AlwaysShowToolbar;
+        public bool PageGesturesEnabled=true;
+        public AmbientOptions AmbientLayout=new AmbientOptions();
         public List<Layout> Layouts = new List<Layout>();
         public List<Todo> Tasks = new List<Todo>();
         public List<Agenda> Events = new List<Agenda>();
@@ -149,8 +186,13 @@ namespace DeskForma
         }
         public List<Agenda> TakeReminders(DateTime utc)
         {
-            var due = Events.Where(e => !e.Notified && e.Lead >= 0 && e.AlertUtc <= utc).ToList();
-            foreach (var item in due) item.Notified = true;
+            return Events.Where(item=>item.TakeAlert(utc)).ToList();
+        }
+        public List<Todo> TakeTaskReminders(DateTime utc)
+        {
+            var due=Tasks.Where(task=>!task.Done && !task.Reminded && task.ReminderUtc!=DateTime.MinValue &&
+                task.ReminderUtc<=utc).ToList();
+            foreach(var task in due) task.Reminded=true;
             return due;
         }
         public bool FinishFocus(DateTime utc)
@@ -193,6 +235,9 @@ namespace DeskForma
     {
         static readonly XmlSerializer Serializer = new XmlSerializer(typeof(Workspace));
         readonly string path;
+        internal string CollectionRoot {get {return Path.Combine(Path.GetDirectoryName(path),"Collections");}}
+        internal string WallpaperRecoveryPath {get {return Path.Combine(Path.GetDirectoryName(path),"wallpaper-icons.state");}}
+        internal bool OfferAmbientEntry {get;private set;}
         public string Notice = "";
         bool recovered;
         public StateStore(string folder) { path = Path.Combine(folder, "workspace.xml"); }
@@ -207,6 +252,15 @@ namespace DeskForma
                     throw new InvalidDataException("布局索引无效。");
                 if(state.Version<3)
                     foreach(var tile in state.Alarms) tile.Alarm.MigrateAlarm();
+                if(state.Version<8) state.PageGesturesEnabled=true;
+                OfferAmbientEntry=state.Version<11;
+                if(state.Version<12)
+                    foreach(var tile in state.Layouts.SelectMany(layout=>layout.Tiles)
+                        .Where(tile=>tile.Kind==Kind.AmbientEntry && !tile.Locked && tile.Height>=88))
+                    {
+                        tile.Width=Math.Min(tile.Width,Tile.AmbientEntryWidth);
+                        tile.Height=Tile.AmbientEntryHeight;
+                    }
                 state.Version = Workspace.CurrentVersion;
                 return state;
             }

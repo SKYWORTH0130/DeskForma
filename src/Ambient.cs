@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Forms = System.Windows.Forms;
-using LayoutGrid = System.Windows.Controls.Grid;
 
 namespace DeskForma
 {
@@ -99,8 +98,9 @@ namespace DeskForma
         [DllImport("kernel32")] static extern uint SetThreadExecutionState(uint flags);
         const uint Continuous=0x80000000, DisplayRequired=2;
         Window ambient;
-        TextBlock ambientTime, ambientDate;
-        StackPanel ambientNotices;
+        Action refreshAmbientNotices;
+        Action<DateTime> ambientFocus,ambientWeather;
+        readonly List<Action<DateTime>> ambientUpdates=new List<Action<DateTime>>();
         readonly List<Tuple<DateTime,string>> recentNotices=new List<Tuple<DateTime,string>>();
         static readonly CultureInfo AmbientCulture=CultureInfo.GetCultureInfo("zh-CN");
 
@@ -108,29 +108,11 @@ namespace DeskForma
         {
             recentNotices.Insert(0,Tuple.Create(DateTime.Now,message));
             if(recentNotices.Count>8) recentNotices.RemoveAt(recentNotices.Count-1);
-            if(ambient!=null) DrawAmbientNotices();
-        }
-        void DrawAmbientNotices()
-        {
-            ambientNotices.Children.Clear();
-            foreach(var notice in recentNotices.Take(3))
-            {
-                var content=new StackPanel();
-                var body=V.Text(notice.Item2.Replace(Environment.NewLine," · "),14,"#EEF1F7");
-                body.TextTrimming=TextTrimming.CharacterEllipsis;
-                content.Children.Add(body);
-                var detail=V.Text(notice.Item1.ToString("HH:mm"),11,"#A1ADC1");
-                detail.Margin=new Thickness(0,3,0,0);content.Children.Add(detail);
-                var row=V.Box(content,"#10151D",9,8);
-                row.Margin=new Thickness(0,0,0,5);ambientNotices.Children.Add(row);
-            }
-            if(recentNotices.Count==0)
-                ambientNotices.Children.Add(V.Text("暂无桌构提醒",14,"#A1ADC1"));
+            if(refreshAmbientNotices!=null) refreshAmbientNotices();
         }
         void UpdateAmbient(DateTime now)
         {
-            ambientTime.Text=now.ToString("HH:mm");
-            ambientDate.Text=now.ToString("M 月 d 日    dddd",AmbientCulture);
+            foreach(var update in ambientUpdates) update(now);
         }
         void PositionAmbient(Window window)
         {
@@ -143,75 +125,174 @@ namespace DeskForma
             if(ambient!=null) {ambient.Close();return;}
             OpenAmbient(OpenApps.Snapshot());
         }
-        internal void OpenAmbient(List<OpenApp> apps)
+        internal void OpenAmbient(List<OpenApp> apps,AmbientOptions preview=null)
         {
+            if(ambient!=null) return;
+            var options=preview ?? State.AmbientLayout;
             var window=new Window {Title="DeskForma · 全屏息屏界面",WindowStyle=WindowStyle.None,
                 ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,Background=V.Brush("#050609"),
                 Left=Grid.Area.Left,Top=Grid.Area.Top,Width=Grid.Area.Width,Height=Grid.Area.Height,
-                WindowStartupLocation=WindowStartupLocation.Manual,Cursor=Cursors.None};
+                WindowStartupLocation=WindowStartupLocation.Manual,Cursor=Cursors.None,
+                UseLayoutRounding=true,SnapsToDevicePixels=true};
             DesktopLayer.ToolWindow(window,false);
+            V.SetTextRendering(window);
             var display=new Grid {Background=V.Brush("#050609")};
-            display.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
-            display.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
-            display.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
-
-            var center=new Grid {Width=860,Height=516};
-            center.RowDefinitions.Add(new RowDefinition {Height=new GridLength(263)});
-            center.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Star)});
-            var clock=new StackPanel {HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-            ambientTime=V.Text("",158,"#F2F4FB");ambientTime.FontFamily=V.Display;
-            ambientDate=V.Text("",24,"#B2C0D4");ambientDate.HorizontalAlignment=HorizontalAlignment.Center;
-            clock.Children.Add(ambientTime);clock.Children.Add(ambientDate);
-            center.Children.Add(clock);
-
-            var info=new Grid {Margin=new Thickness(0,8,0,24)};
-            info.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(1,GridUnitType.Star)});
-            info.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(14)});
-            info.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(1,GridUnitType.Star)});
-            info.Children.Add(AmbientPanel("正在运行",AppsPanel(apps)));
-            ambientNotices=new StackPanel();
-            var notices=AmbientPanel("桌构通知",ambientNotices);LayoutGrid.SetColumn(notices,2);info.Children.Add(notices);
-            LayoutGrid.SetRow(info,1);center.Children.Add(info);
+            var center=new StackPanel {HorizontalAlignment=HorizontalAlignment.Center};
+            if(options.ShowClock)
+            {
+                var time=V.Text("",158,"#F2F4FB");time.FontFamily=V.Display;time.FontWeight=FontWeights.Medium;
+                time.HorizontalAlignment=HorizontalAlignment.Center;
+                var day=V.Text("",23,"#B2C0D4");day.HorizontalAlignment=HorizontalAlignment.Center;
+                var clock=new StackPanel {HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,28)};
+                clock.Children.Add(time);clock.Children.Add(day);center.Children.Add(clock);
+                ambientUpdates.Add(now=>{
+                    time.Text=now.ToString("HH:mm");
+                    day.Text=now.ToString("M 月 d 日    dddd",AmbientCulture);
+                });
+            }
+            var widgets=AmbientWidgets(options);
+            if(widgets.Length!=0)
+                center.Children.Add(AmbientRows(widgets,206,14,kind=>BuildAmbientWidget(kind,apps)));
             var wrap=new Viewbox {Child=center,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
-                MaxHeight=Math.Max(235,Grid.Area.Height*.84),Margin=new Thickness(24,0,24,0)};
-            LayoutGrid.SetRow(wrap,1);display.Children.Add(wrap);
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+                Margin=new Thickness(26,28,26,55)};
+            display.Children.Add(wrap);
             var hint=V.Text("点击任意位置  /  Esc  退出",12,"#A1ADC1");
             hint.HorizontalAlignment=HorizontalAlignment.Center;hint.VerticalAlignment=VerticalAlignment.Bottom;hint.Margin=new Thickness(0,0,0,21);
-            LayoutGrid.SetRow(hint,2);display.Children.Add(hint);
+            display.Children.Add(hint);
             window.Content=display;
             window.PreviewMouseDown+=(s,e)=>{e.Handled=true;window.Close();};
             window.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape) {e.Handled=true;window.Close();}};
             window.Closed+=delegate {
                 SetThreadExecutionState(Continuous);
-                ambient=null;ambientTime=null;ambientDate=null;ambientNotices=null;
+                ambient=null;ambientUpdates.Clear();
+                ambientFocus=null;ambientWeather=null;refreshAmbientNotices=null;
+                Pulse();
             };
-            ambient=window;UpdateAmbient(DateTime.Now);DrawAmbientNotices();
+            ambient=window;UpdateAmbient(DateTime.Now);
             window.Show();PositionAmbient(window);window.Activate();
             SetThreadExecutionState(Continuous|DisplayRequired);
+            Pulse();
         }
 
-        static Border AmbientPanel(string title,UIElement content)
+        Border BuildAmbientWidget(AmbientWidget kind,List<OpenApp> apps)
         {
             var column=new DockPanel();
-            var label=V.Text(title,15,"#D6E0F0");label.FontWeight=FontWeights.SemiBold;label.Margin=new Thickness(0,0,0,10);
-            V.DockTop(column,label);column.Children.Add(content);
-            var panel=V.Box(column,"#0B0F16",15,15);
-            panel.BorderBrush=V.Brush("#293141");panel.BorderThickness=new Thickness(1);
-            return panel;
+            var title=new DockPanel {Margin=new Thickness(0,0,0,8)};
+            var symbol=V.Icon(AmbientIcons[(int)kind],14,"#AFCDFF");symbol.Margin=new Thickness(0,0,7,0);
+            title.Children.Add(symbol);
+            var label=V.Text(AmbientNames[(int)kind],15,"#DDE9F9");label.FontWeight=FontWeights.SemiBold;
+            title.Children.Add(label);V.DockTop(column,title);
+            var content=new StackPanel();column.Children.Add(content);
+            var card=V.Box(column,"#0C131E",18,14);
+            card.BorderBrush=V.Brush("#263349");card.BorderThickness=new Thickness(1);
+            System.Windows.Automation.AutomationProperties.SetName(card,AmbientNames[(int)kind]);
+            if(kind==AmbientWidget.Apps)
+            {
+                FillAmbientApps(content,apps);
+            }
+            else if(kind==AmbientWidget.Notices)
+            {
+                refreshAmbientNotices=()=>{
+                    content.Children.Clear();
+                    foreach(var notice in recentNotices.Take(3))
+                    {
+                        var lines=notice.Item2.Replace(Environment.NewLine," · ");
+                        var row=new DockPanel();
+                        var time=AmbientLabel(notice.Item1.ToString("HH:mm"),12,true);time.Margin=new Thickness(9,0,0,0);
+                        DockPanel.SetDock(time,Dock.Right);row.Children.Add(time);
+                        row.Children.Add(AmbientLabel(lines,14));
+                        var message=V.Box(row,"#151E2B",8,8);message.Margin=new Thickness(0,0,0,4);
+                        content.Children.Add(message);
+                    }
+                    if(recentNotices.Count==0) content.Children.Add(AmbientLabel("暂无桌构提醒",12,true));
+                };
+                refreshAmbientNotices();
+            }
+            else
+            {
+                var primary=AmbientLabel("",31);
+                primary.FontFamily=V.Display;primary.FontWeight=FontWeights.SemiBold;
+                var detail=AmbientLabel("",12,true);
+                detail.TextWrapping=TextWrapping.Wrap;
+                detail.MaxHeight=85;
+                content.Children.Add(primary);content.Children.Add(detail);
+                Action<DateTime> update=now=>UpdateAmbientWidget(kind,now,primary,detail);
+                if(kind==AmbientWidget.Focus) ambientFocus=update;
+                if(kind==AmbientWidget.Weather) ambientWeather=update;
+                ambientUpdates.Add(update);
+            }
+            return card;
         }
-        static UIElement AppsPanel(List<OpenApp> apps)
+
+        static TextBlock AmbientLabel(string text,int size,bool subtle=false)
+        {return V.Text(text,size,subtle ? "#A5B4CA" : "#EFF5FF");}
+
+        void UpdateAmbientWidget(AmbientWidget kind,DateTime now,TextBlock primary,TextBlock detail)
         {
-            if(apps.Count==0) return V.Text("暂无打开的应用",14,"#A1ADC1");
-            var grid=new System.Windows.Controls.Primitives.UniformGrid {Columns=2,VerticalAlignment=VerticalAlignment.Top};
+            switch(kind)
+            {
+                case AmbientWidget.Time:
+                    primary.Text=now.ToString("HH:mm");
+                    detail.Text=now.ToString("M 月 d 日 · dddd",AmbientCulture);
+                    break;
+                case AmbientWidget.Calendar:
+                    primary.Text=now.ToString("M月d日");
+                    var lunar=LunarDate.For(now.Date);
+                    var festivals=CalendarHighlights.Festivals(now.Date,lunar).ToArray();
+                    var first=State.Events.FirstOrDefault(item=>item.OccursOn(now.Date));
+                    string dateLabel=lunar.Month.Length>0 ? "农历"+lunar.Month+lunar.Day : now.ToString("dddd",AmbientCulture);
+                    detail.Text=String.Join("\n",new[]{festivals.Length!=0 ? String.Join(" · ",festivals) : dateLabel,
+                        first==null ? "" : first.Text}.Where(text=>text.Length!=0));
+                    break;
+                case AmbientWidget.Weather:
+                    var clock=State.Current.Tiles.FirstOrDefault(t=>t.Kind==Kind.Clock && t.WeatherEnabled && t.ClockCity!=null);
+                    if(clock==null) {primary.Text="—";detail.Text="请在时钟组件设置天气城市";break;}
+                    bool failed;
+                    var weather=Weather.Read(clock.ClockCity,WeatherUpdated,out failed);
+                    primary.Text=weather==null ? "—" : weather.Degrees;
+                    detail.Text=clock.ClockCity.Name.Split('·')[0].Trim()+"\n"+
+                        (weather==null ? (failed ? "天气暂不可用" : "正在查询") :
+                        weather.Condition+"  "+weather.Low.ToString("0")+"°–"+weather.High.ToString("0")+"°"+
+                        (failed ? " · 缓存" : ""));
+                    break;
+                case AmbientWidget.Tasks:
+                    var pending=State.Tasks.Where(task=>!task.Done).OrderByDescending(task=>task.Important)
+                        .ThenBy(task=>task.Due==DateTime.MinValue ? DateTime.MaxValue : task.Due).ToArray();
+                    primary.Text=pending.Length+" 项";
+                    detail.Text=pending.Length==0 ? "暂无未完成待办" :
+                        String.Join("\n",pending.Take(3).Select(task=>"· "+task.Text));
+                    break;
+                case AmbientWidget.Note:
+                    var tile=State.Current.Tiles.FirstOrDefault(t=>t.Kind==Kind.Note);
+                    var memo=tile==null ? null : tile.Memos.FirstOrDefault(m=>m.Id==tile.ActiveMemoId);
+                    string title=memo!=null ? memo.Label : tile==null || String.IsNullOrWhiteSpace(tile.NoteTitle) ? "桌面便签" : tile.NoteTitle;
+                    string body=memo!=null ? memo.Body : tile==null ? "" : tile.Note;
+                    primary.FontSize=16;primary.Text=title;
+                    detail.Text=String.IsNullOrWhiteSpace(body) ? "暂无便签内容" : body.Trim();
+                    break;
+                case AmbientWidget.Focus:
+                    var focus=State.Focus;
+                    int remaining=focus.SecondsLeft(now.ToUniversalTime());
+                    primary.Text=String.Format("{0:00}:{1:00}",remaining/60,remaining%60);
+                    detail.Text=(focus.Rest ? "休息" : "专注")+(focus.Running ? "进行中" : " · 未运行");
+                    break;
+            }
+        }
+
+        static void FillAmbientApps(StackPanel column,List<OpenApp> apps)
+        {
+            if(apps.Count==0) {column.Children.Add(AmbientLabel("暂无打开的应用",12,true));return;}
+            var grid=new System.Windows.Controls.Primitives.UniformGrid {Columns=2};
             foreach(var app in apps.Take(8))
             {
-                var row=new DockPanel {Margin=new Thickness(0,0,5,5)};
+                var row=new DockPanel {Margin=new Thickness(0,0,0,5)};
                 var source=File.Exists(app.Path) ? Launcher.Icon(app.Path) : null;
-                var icon=source==null ? (UIElement)V.Icon("\uE737",14,"#ADD0FF") : new Image {Source=source,Width=18,Height=18};
-                var badge=V.Box(icon,"#1A2332",7,4);badge.Width=27;badge.Height=27;badge.Margin=new Thickness(0,0,7,0);
-                row.Children.Add(badge);row.Children.Add(V.Text(app.Name,12,"#D6E0F0"));grid.Children.Add(row);
+                var icon=source==null ? (UIElement)V.Icon("\uE737",14,"#AFCDFF") : new Image {Source=source,Width=16,Height=16};
+                var badge=V.Box(icon,"#192538",7,3);badge.Width=27;badge.Height=27;badge.Margin=new Thickness(0,0,7,0);
+                row.Children.Add(badge);row.Children.Add(AmbientLabel(app.Name,13));grid.Children.Add(row);
             }
-            return grid;
+            column.Children.Add(grid);
         }
     }
 }

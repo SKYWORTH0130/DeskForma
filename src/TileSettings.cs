@@ -64,7 +64,11 @@ namespace DeskForma
                 panel.Children.Add(V.LineButton("天气设置…",ClockWeatherSettings));
             }
             if(Tile.Kind==Kind.Calendar) panel.Children.Add(showLunar);
-            if(Tile.Kind==Kind.Folder) panel.Children.Add(hideNames);
+            if(Tile.Kind==Kind.Folder)
+            {
+                panel.Children.Add(hideNames);
+                panel.Children.Add(V.LineButton("文件夹来源与图标密度…",FolderSourceSettings));
+            }
 
             DeskTheme previous=null;
             Action update=()=>{

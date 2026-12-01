@@ -15,11 +15,16 @@ namespace DeskForma
     {
         public const string Ink = "#202238", Paper = "#F4F4FC", Mint = "#BDB5FF", Soft = "#5B5D76";
         public const string Panel = "#202235", Accent = "#5142A9", Line = "#DAD9EC", Quiet = "#EAE8F7", Wash = "#18A399FF";
-        public static readonly FontFamily UI = new FontFamily("Segoe UI, Microsoft YaHei UI");
-        public static readonly FontFamily Display = new FontFamily("Segoe UI Light, Microsoft YaHei UI");
+        public static readonly FontFamily UI = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
+        public static readonly FontFamily Display = new FontFamily("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
         public static readonly FontFamily TimerDigits = new FontFamily("Cascadia Mono, Consolas");
         static readonly Dictionary<string,SolidColorBrush> palette = new Dictionary<string,SolidColorBrush>();
         static ControlTemplate buttonTemplate;
+        public static void SetTextRendering(DependencyObject scope)
+        {
+            TextOptions.SetTextFormattingMode(scope,TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(scope,TextRenderingMode.Grayscale);
+        }
         public static SolidColorBrush Brush(string color)
         {
             SolidColorBrush brush;
@@ -139,7 +144,7 @@ namespace DeskForma
                         </RepeatButton></Track.DecreaseRepeatButton>
                         <Track.Thumb><Thumb MinHeight='12'>
                             <Thumb.Template><ControlTemplate TargetType='Thumb'>
-                                <Border CornerRadius='2' Opacity='.7' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}'/>
+                                <Border Width='3' HorizontalAlignment='Center' CornerRadius='2' Opacity='.7' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}'/>
                             </ControlTemplate></Thumb.Template>
                         </Thumb></Track.Thumb>
                         <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'>
@@ -149,8 +154,18 @@ namespace DeskForma
                 </Border></ControlTemplate>");
             var style=new Style(typeof(ScrollBar));
             style.Setters.Add(new Setter(FrameworkElement.WidthProperty,6.0));
+            style.Setters.Add(new Setter(UIElement.OpacityProperty,0.0));
             style.Setters.Add(new Setter(Control.ForegroundProperty,Brush(theme.Muted)));
             style.Setters.Add(new Setter(Control.TemplateProperty,compactScrollbar));
+            foreach(var property in new[]{"IsMouseOver","IsKeyboardFocusWithin"})
+            {
+                var visible=new DataTrigger {Binding=new System.Windows.Data.Binding(property) {
+                    RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(ScrollViewer),1)
+                },Value=true};
+                visible.Setters.Add(new Setter(UIElement.OpacityProperty,1.0));
+                style.Triggers.Add(visible);
+            }
+            container.Resources[SystemParameters.VerticalScrollBarWidthKey]=6.0;
             container.Resources[typeof(ScrollBar)]=style;
         }
         public static DockPanel Header(string title, string symbol, string ink, UIElement action,DeskTheme theme=null)
@@ -159,7 +174,7 @@ namespace DeskForma
             var chip = Box(Icon(symbol, 13,theme==null ? ink : theme.Accent),theme==null ? Wash : theme.Tint,7,5);
             chip.Width=24; chip.Height=24; chip.Margin=new Thickness(0,0,8,0); head.Children.Add(chip);
             if (action != null) { DockPanel.SetDock(action, Dock.Right); head.Children.Add(action); }
-            var name = Text(title, 14, ink); name.FontWeight = FontWeights.SemiBold; head.Children.Add(name);
+            var name = Text(title, 15, ink); name.FontWeight = FontWeights.SemiBold; head.Children.Add(name);
             return head;
         }
         static T Template<T>(string markup)
@@ -174,10 +189,11 @@ namespace DeskForma
                     <Border.Effect><DropShadowEffect Color='#212238' BlurRadius='12' ShadowDepth='2' Opacity='.22'/></Border.Effect>
                     <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><ItemsPresenter/></ScrollViewer>
                 </Border></ControlTemplate>");
-            return new ContextMenu {FontFamily=UI,FontSize=13,Template=popover,MinWidth=180,
+            var menu=new ContextMenu {FontFamily=UI,FontSize=14,Template=popover,MinWidth=180,
                 MaxHeight=520,HasDropShadow=false,OverridesDefaultStyle=true, Background=Brush(theme==null ? "#F8F7FF" : theme.Dock),
                 BorderBrush=Brush(theme==null ? Line : theme.Border),Foreground=Brush(theme==null ? Ink : theme.Ink),
                 Tag=Brush(theme==null ? "#EAE6FE" : theme.Tint) };
+            SetTextRendering(menu);return menu;
         }
         public static void Item(ContextMenu menu, string name, Action click)
         {
@@ -214,12 +230,29 @@ namespace DeskForma
         }
         public static Window Dialog(string title, double width, double height, out StackPanel body)
         {
+            DockPanel frame;
+            var dialog=DialogFrame(title,width,height,out frame);
+            body=new StackPanel();
+            frame.Children.Add(new ScrollViewer {Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+            return dialog;
+        }
+        public static Window PlannerWindow(string title,double width,double height,out Grid canvas)
+        {
+            DockPanel frame;
+            var area=SystemParameters.WorkArea;
+            var dialog=DialogFrame(title,Math.Min(width,area.Width-28),Math.Min(height,area.Height-24),out frame);
+            canvas=new Grid();frame.Children.Add(canvas);
+            return dialog;
+        }
+        static Window DialogFrame(string title,double width,double height,out DockPanel inner)
+        {
             var host = new DockPanel();
-            var dialog = Surface(title + " · DeskForma");
+            var owner=Application.Current.Windows.Cast<Window>().FirstOrDefault(w=>w.IsActive && w.Tag is DialogMarker);
+            var dialog = StyledWindow(title + " · DeskForma",owner==null);
             dialog.ShowActivated=true;
             dialog.Width=width; dialog.Height=height;
             dialog.WindowStartupLocation=WindowStartupLocation.CenterScreen;
-            var owner=Application.Current.Windows.Cast<Window>().FirstOrDefault(w=>w.IsActive && w.Tag is DialogMarker);
             if(owner!=null) {dialog.Owner=owner;dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
             dialog.Tag=new DialogMarker();
             var chrome=new DockPanel {Background=Brush("#E9E6FA")};
@@ -232,12 +265,9 @@ namespace DeskForma
             mark.Children.Add(word);chrome.Children.Add(mark);
             chrome.MouseLeftButtonDown += (s,e)=> {if(e.ButtonState==MouseButtonState.Pressed) dialog.DragMove();};
             DockTop(host,chrome);
-            var inner=new DockPanel {Margin=new Thickness(22,15,22,18)};
-            var heading = Text(title, 23, Ink); heading.FontWeight = FontWeights.SemiBold;
+            inner=new DockPanel {Margin=new Thickness(22,15,22,18)};
+            var heading = Text(title, 25, Ink); heading.FontFamily=Display;heading.FontWeight=FontWeights.SemiBold;
             heading.Margin = new Thickness(0,0,0,13); DockTop(inner, heading);
-            body = new StackPanel();
-            inner.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled });
             host.Children.Add(inner);
             var shell=Box(host,"#F8F7FF",16,0);
             shell.BorderBrush=Brush("#C9C6E3");shell.BorderThickness=new Thickness(1);
@@ -311,7 +341,7 @@ namespace DeskForma
         }
         public static void Field(StackPanel panel,string label,FrameworkElement control)
         {
-            var heading=Text(label,13,Soft);heading.Margin=new Thickness(0,8,0,5);
+            var heading=Text(label,14,Soft);heading.Margin=new Thickness(0,8,0,5);
             panel.Children.Add(heading);panel.Children.Add(control);
             System.Windows.Automation.AutomationProperties.SetLabeledBy(control,heading);
         }
@@ -351,10 +381,17 @@ namespace DeskForma
         }
         public static Window Surface(string title,bool clickThrough=false)
         {
-            var window=new Window { Title = title, WindowStyle = WindowStyle.None, AllowsTransparency = true,
-                Background = Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize,
-                FontFamily = UI, WindowStartupLocation = WindowStartupLocation.Manual, UseLayoutRounding = true };
+            var window=StyledWindow(title,false);
             DesktopLayer.ToolWindow(window,clickThrough);
+            return window;
+        }
+        static Window StyledWindow(string title,bool inTaskbar)
+        {
+            var window=new Window { Title = title, WindowStyle = WindowStyle.None, AllowsTransparency = true,
+                Background = Brushes.Transparent, ShowInTaskbar = inTaskbar, ShowActivated = false, ResizeMode = ResizeMode.NoResize,
+                FontFamily = UI, FontSize=14, WindowStartupLocation = WindowStartupLocation.Manual,
+                UseLayoutRounding = true, SnapsToDevicePixels=true };
+            SetTextRendering(window);
             return window;
         }
     }
@@ -382,9 +419,10 @@ namespace DeskForma
     sealed class Orbit : FrameworkElement
     {
         readonly Color accent;
+        readonly double radius;
         bool isDay;
         string sky;
-        public Orbit(string color) { accent=(Color)ColorConverter.ConvertFromString(color); }
+        public Orbit(string color,double radius=19) { accent=(Color)ColorConverter.ConvertFromString(color);this.radius=radius; }
         public void SetSky(bool day,string condition)
         {
             if(isDay==day && sky==condition) return;
@@ -394,7 +432,7 @@ namespace DeskForma
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 0 || h <= 0) return;
-            dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h), 19,19));
+            dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h),radius,radius));
             dc.PushTransform(new ScaleTransform(w / 264, h / 208));
             bool wet=sky=="雨" || sky=="雷雨", snow=sky=="雪", cloudy=wet || snow || sky=="多云" || sky=="阴" || sky=="雾";
             Color tint=sky==null ? accent : isDay && !cloudy ? Color.FromRgb(244,176,100) :

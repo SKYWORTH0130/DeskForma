@@ -36,17 +36,40 @@ namespace DeskForma
         {
             return SolarTerms(day.Year).Concat(SolarTerms(day.Year+1)).FirstOrDefault(term=>term.Date>=day.Date);
         }
+        public static IEnumerable<string> Festivals(DateTime day,LunarDate lunar)
+        {
+            if(lunar.Festival.Length>0) yield return lunar.Festival;
+            int[] dates;
+            if(day.Month==4 && Dates.TryGetValue(day.Year,out dates) && dates[6]==day.Day) yield return "清明";
+            var observance=Observance(day);
+            if(observance.Length>0) yield return observance;
+        }
+        static string Observance(DateTime day)
+        {
+            switch(day.Month*100+day.Day)
+            {
+                case 214: return "情人节";
+                case 1031: return "万圣夜";
+                case 1224: return "平安夜";
+                case 1225: return "圣诞节";
+            }
+            if(day.DayOfWeek==DayOfWeek.Sunday)
+            {
+                if(day.Month==5 && day.Day>=8 && day.Day<=14) return "母亲节";
+                if(day.Month==6 && day.Day>=15 && day.Day<=21) return "父亲节";
+            }
+            return "";
+        }
         public static IEnumerable<CalendarHighlight> UpcomingFestivals(DateTime today)
         {
             int remaining=3;
             for(var day=today.Date;day<DateTime.MaxValue.Date && day-today.Date<TimeSpan.FromDays(370);day=day.AddDays(1))
             {
-                string name=LunarDate.For(day).Festival;
-                int[] dates;
-                if(day.Month==4 && Dates.TryGetValue(day.Year,out dates) && dates[6]==day.Day) name="清明";
-                if(String.IsNullOrEmpty(name)) continue;
-                yield return new CalendarHighlight {Name=name,Date=day};
-                if(--remaining==0) yield break;
+                foreach(var name in Festivals(day,LunarDate.For(day)))
+                {
+                    yield return new CalendarHighlight {Name=name,Date=day};
+                    if(--remaining==0) yield break;
+                }
             }
         }
     }

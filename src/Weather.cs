@@ -23,21 +23,33 @@ namespace DeskForma
     sealed class WeatherReading
     {
         public double Temperature,High,Low;
+        public double? FeelsLike,Humidity,Wind;
         public int Code;
         public bool Day;
         public DateTime FetchedUtc;
-        public string Condition
+        public WeatherHour[] Hours=new WeatherHour[0];
+        public WeatherDay[] Days=new WeatherDay[0];
+        public string Condition {get {return Describe(Code);}}
+        public static string Describe(int code)
         {
-            get
-            {
-                if(Code==0) return "晴";
-                if(Code<=3) return Code==3 ? "阴" : "多云";
-                if(Code<=48) return "雾";
-                if((Code>=71 && Code<=77) || Code==85 || Code==86) return "雪";
-                return Code>=95 ? "雷雨" : "雨";
-            }
+            if(code==0) return "晴";
+            if(code<=3) return code==3 ? "阴" : "多云";
+            if(code<=48) return "雾";
+            if((code>=71 && code<=77) || code==85 || code==86) return "雪";
+            return code>=95 ? "雷雨" : "雨";
         }
         public string Degrees {get{return Temperature.ToString("0")+"°";}}
+    }
+    sealed class WeatherHour
+    {
+        public string Time;
+        public double? Temperature, RainChance;
+    }
+    sealed class WeatherDay
+    {
+        public string Date;
+        public double? High, Low;
+        public int? Code;
     }
     sealed class WeatherService : IDisposable
     {
@@ -83,7 +95,9 @@ namespace DeskForma
             try
             {
                 var json=await http.GetStringAsync("https://api.open-meteo.com/v1/forecast?"+query+
-                    "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1").ConfigureAwait(false);
+                    "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m"+
+                    "&hourly=temperature_2m,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,weather_code"+
+                    "&timezone=auto&forecast_days=5").ConfigureAwait(false);
                 reading=ParseWeather(json);
             }
             catch(Exception) {}
@@ -108,9 +122,25 @@ namespace DeskForma
         internal static WeatherReading ParseWeather(string json)
         {
             var data=new JavaScriptSerializer().Deserialize<Forecast>(json);
-            return new WeatherReading {Temperature=data.current.temperature_2m,Code=data.current.weather_code,Day=data.current.is_day==1,
-                High=data.daily.temperature_2m_max[0],Low=data.daily.temperature_2m_min[0],FetchedUtc=DateTime.UtcNow};
+            var current=data.current;var daily=data.daily;
+            var reading=new WeatherReading {Temperature=current.temperature_2m,Code=current.weather_code,Day=current.is_day==1,
+                FeelsLike=current.apparent_temperature,Humidity=current.relative_humidity_2m,Wind=current.wind_speed_10m,
+                High=daily.temperature_2m_max[0] ?? current.temperature_2m,Low=daily.temperature_2m_min[0] ?? current.temperature_2m,
+                FetchedUtc=DateTime.UtcNow};
+            if(data.hourly!=null && data.hourly.time!=null)
+            {
+                var hourly=data.hourly;
+                reading.Hours=hourly.time.Select((time,i)=>new WeatherHour {Time=time,
+                    Temperature=At(hourly.temperature_2m,i),RainChance=At(hourly.precipitation_probability,i)})
+                    .Where(h=>String.CompareOrdinal(h.Time,current.time)>=0).Take(6).ToArray();
+            }
+            if(daily.time!=null)
+                reading.Days=daily.time.Select((day,i)=>new WeatherDay {Date=day,High=At(daily.temperature_2m_max,i),
+                    Low=At(daily.temperature_2m_min,i),Code=At(daily.weather_code,i)}).ToArray();
+            return reading;
         }
+        static T? At<T>(T?[] values,int index) where T:struct
+        { return values!=null && index<values.Length ? values[index] : null; }
         public async Task<List<WeatherCity>> Search(string name)
         {
             var local=PopularCities().Where(city=>city.Name==name.Trim() || city.Name+"市"==name.Trim()).ToList();
@@ -123,9 +153,21 @@ namespace DeskForma
                 Latitude=p.latitude,Longitude=p.longitude}).ToList();
         }
         public void Dispose() {disposed=true;http.Dispose();}
-        public sealed class Forecast {public Current current {get;set;} public Daily daily {get;set;}}
-        public sealed class Current {public double temperature_2m {get;set;} public int weather_code {get;set;} public int is_day {get;set;}}
-        public sealed class Daily {public double[] temperature_2m_max {get;set;} public double[] temperature_2m_min {get;set;}}
+        public sealed class Forecast {public Current current {get;set;} public Daily daily {get;set;} public Hourly hourly {get;set;}}
+        public sealed class Current
+        {
+            public string time {get;set;} public double temperature_2m {get;set;} public int weather_code {get;set;} public int is_day {get;set;}
+            public double? apparent_temperature {get;set;} public double? relative_humidity_2m {get;set;} public double? wind_speed_10m {get;set;}
+        }
+        public sealed class Daily
+        {
+            public string[] time {get;set;} public double?[] temperature_2m_max {get;set;} public double?[] temperature_2m_min {get;set;}
+            public int?[] weather_code {get;set;}
+        }
+        public sealed class Hourly
+        {
+            public string[] time {get;set;} public double?[] temperature_2m {get;set;} public double?[] precipitation_probability {get;set;}
+        }
         public sealed class SearchResults {public Place[] results {get;set;}}
         public sealed class Place
         {
@@ -141,12 +183,14 @@ namespace DeskForma
         {
             if(quitting) return;
             foreach(var tile in tiles.Where(item=>item.Tile.Kind==Kind.Clock)) tile.UpdateClockWeather(DateTime.Now);
+            if(ambientWeather!=null) ambientWeather(DateTime.Now);
         }
     }
 
     sealed partial class TileWindow
     {
         TextBlock weatherLine;
+        Action<WeatherReading,bool> refreshWeatherDetails;
         internal void UpdateClockWeather(DateTime now)
         {
             if(weatherLine==null || !Tile.WeatherEnabled || Tile.ClockCity==null) return;
@@ -156,6 +200,7 @@ namespace DeskForma
         }
         internal void ShowClockWeather(WeatherReading weather,DateTime now,bool failed=false)
         {
+            if(refreshWeatherDetails!=null) refreshWeatherDetails(weather,failed);
             string city=Tile.ClockCity.Name.Split('·')[0].Trim();
             if(weather==null)
             {

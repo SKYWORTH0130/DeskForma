@@ -85,20 +85,27 @@ namespace DeskForma
 
     sealed partial class TileWindow
     {
+        bool cancelAmbientClick;
         void InstallLongPress()
         {
             var hold=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(550)};
             Point start=new Point();
+            bool launcher=Tile.Kind==Kind.AmbientEntry;
             Stylus.SetIsPressAndHoldEnabled(Window,false);
             Window.PreviewMouseLeftButtonDown+=(s,e)=>{
-                if(studio.Editing || e.ClickCount!=1 || UsesPointer(e.OriginalSource as DependencyObject)) return;
+                if(studio.Editing || e.ClickCount!=1 || (!launcher && UsesPointer(e.OriginalSource as DependencyObject))) return;
+                if(launcher) cancelAmbientClick=false;
                 start=e.GetPosition(Window);hold.Start();
             };
             Window.PreviewMouseMove+=(s,e)=>{
                 if(!hold.IsEnabled) return;
                 var delta=e.GetPosition(Window)-start;
                 if(Math.Abs(delta.X)>SystemParameters.MinimumHorizontalDragDistance ||
-                    Math.Abs(delta.Y)>SystemParameters.MinimumVerticalDragDistance) hold.Stop();
+                    Math.Abs(delta.Y)>SystemParameters.MinimumVerticalDragDistance)
+                {
+                    hold.Stop();
+                    if(launcher) cancelAmbientClick=true;
+                }
             };
             Window.PreviewMouseLeftButtonUp+=(s,e)=>hold.Stop();
             Window.MouseLeave+=(s,e)=>hold.Stop();
@@ -106,7 +113,9 @@ namespace DeskForma
             Window.Closed+=(s,e)=>hold.Stop();
             hold.Tick+=(s,e)=>{
                 hold.Stop();
-                if(!studio.Editing && Window.IsVisible) studio.SetEditing(true);
+                if(studio.Editing || !Window.IsVisible) return;
+                if(launcher) cancelAmbientClick=true;
+                studio.SetEditing(true);
             };
         }
         static bool UsesPointer(DependencyObject source)
@@ -131,11 +140,12 @@ namespace DeskForma
             };
             thumb.DragDelta += delegate {
                 var delta=(V.ScreenPointer(Window)-origin)/studio.Grid.Scale;
+                var minimum=Tile.Kind==Kind.AmbientEntry ? new Size(56,44) : Snapping.DefaultMinimumSize;
                 Rect desired=resize
-                    ? new Rect(start.X,start.Y,Math.Max(216,Math.Min(640,start.Width+delta.X)),Math.Max(176,Math.Min(512,start.Height+delta.Y)))
+                    ? new Rect(start.X,start.Y,Math.Max(minimum.Width,Math.Min(640,start.Width+delta.X)),Math.Max(minimum.Height,Math.Min(512,start.Height+delta.Y)))
                     : new Rect(start.Location+delta,start.Size);
                 bool snap=!studio.State.Current.FreePlacement && (Keyboard.Modifiers & ModifierKeys.Alt)==0;
-                var result=Snapping.Move(desired,area,neighbors,studio.State.Current.Gap,resize,snap);
+                var result=Snapping.Move(desired,area,neighbors,studio.State.Current.Gap,resize,snap,minimum);
                 var bounds=result.Bounds;
                 moved=true;
                 Tile.X=bounds.X; Tile.Y=bounds.Y;

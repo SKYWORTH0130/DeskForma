@@ -45,6 +45,7 @@ namespace DeskForma
             var dialog=V.Dialog("桌面主题",468,527,out panel);
             var tip=V.Text("应用到当前布局中跟随桌面的组件。",13,V.Soft);
             tip.Margin=new Thickness(0,0,0,8);panel.Children.Add(tip);
+            panel.Children.Add(V.LineButton("圆角与图标密度…",LayoutAppearance));
             foreach(var theme in DeskTheme.All)
             {
                 var row=new DockPanel {Width=374};
@@ -69,6 +70,41 @@ namespace DeskForma
             State.Current.Theme=theme;
             foreach(var tile in tiles) tile.Draw();
             UpdateDock();Changed();
+        }
+        void LayoutAppearance()
+        {
+            StackPanel panel;
+            var dialog=V.Dialog("圆角与图标密度",446,462,out panel);
+            var layout=State.Current;
+            var theme=DeskTheme.For(layout.Theme);
+            var sample=V.Box(null,theme.Card,layout.CardRadius,12);
+            sample.Width=264;sample.Height=93;sample.BorderBrush=V.Brush(theme.Border);sample.BorderThickness=new Thickness(1);
+            panel.Children.Add(sample);
+            var radius=V.Slider(0,36,layout.CardRadius,"卡片圆角",true);
+            var density=V.Slider(0,100,layout.FolderDensity,"图标密度",true);
+            var radiusValue=V.Text("",13,V.Accent);
+            var densityValue=V.Text("",13,V.Accent);
+            V.Field(panel,"卡片圆角",radius);panel.Children.Add(radiusValue);
+            V.Field(panel,"文件夹默认密度",density);panel.Children.Add(densityValue);
+            Action preview=()=>{
+                radiusValue.Text=radius.Value.ToString("0.#")+" DIP";
+                densityValue.Text=density.Value.ToString("0")+"%   舒展 → 紧凑";
+                sample.CornerRadius=new CornerRadius(radius.Value);
+                int columns=(int)(232/(70-28*density.Value/100));
+                var icons=new System.Windows.Controls.Primitives.UniformGrid {Columns=columns,Rows=1};
+                for(int i=0;i<columns;i++)
+                    icons.Children.Add(V.Icon(i%2==0 ? "\uE8B7" : "\uE7F4",39-10*density.Value/100,theme.Accent));
+                sample.Child=icons;
+            };
+            radius.ValueChanged+=delegate {preview();};density.ValueChanged+=delegate {preview();};preview();
+            var actions=V.Actions();panel.Children.Add(actions);
+            actions.Children.Add(V.FormButton("取消",dialog.Close,false));
+            actions.Children.Add(V.FormButton("应用",()=>{
+                layout.CardRadius=radius.Value;layout.FolderDensity=density.Value;
+                foreach(var tile in tiles) tile.Draw();
+                Changed();dialog.DialogResult=true;
+            },true));
+            dialog.ShowDialog();
         }
     }
 }

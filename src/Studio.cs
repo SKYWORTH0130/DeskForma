@@ -49,11 +49,17 @@ namespace DeskForma
         Window dock;
         DesktopLayer desktop;
         bool hidden, dirty, quitting, saveFailed, rebuilding, temporaryDock;
+        internal event Action<bool> SaveCompleted;
         int lastMinute = -1;
         public Studio(Application app, StateStore store, Workspace state)
-        { this.app = app; this.store = store; State = state; }
+        {
+            this.app=app;this.store=store;State=state;
+            desktopIcons=new DesktopIcons(store.WallpaperRecoveryPath);
+            liveFolders=new LiveFolders(LiveFoldersRefreshed,RenameDesktopAssignment);
+        }
         public void Start()
         {
+            desktopIcons.Recover();
             save.Interval = TimeSpan.FromMilliseconds(450);
             save.Tick += delegate { save.Stop(); Flush(); };
             tick.Tick += delegate { Pulse(); };
@@ -63,13 +69,18 @@ namespace DeskForma
                 if(e.Button==Forms.MouseButtons.Right) app.Dispatcher.BeginInvoke(new Action(()=>V.Pop(BuildTrayMenu())));
             };
             tray.MouseDoubleClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left) ToggleVisibility();};
-            desktop = new DesktopLayer(() => { Arrange(); Pulse(); }, () => SetEditing(!Editing),Ambient);
+            desktop = new DesktopLayer(() => { Arrange(); Pulse(); }, () => SetEditing(!Editing),Ambient,ToggleWallpaperPage);
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.UserPreferenceChanged += PreferencesChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
             app.SessionEnding += (s,e) => { if (!Flush()) e.Cancel = true; };
             app.Exit += delegate { Dispose(); };
             Rebuild();
+            if(store.OfferAmbientEntry && !State.Current.Tiles.Any(tile=>tile.Kind==Kind.AmbientEntry))
+            {
+                var launcher=Tile.New(Kind.AmbientEntry,0,0);
+                if(PlaceAmbientEntry(launcher)) {State.Current.Tiles.Add(launcher);Rebuild();}
+            }
             Changed();
             if (!String.IsNullOrEmpty(store.Notice)) Tell(store.Notice);
             if (!desktop.HotKeyReady) Tell("Ctrl+Alt+D 已被占用。可从托盘编辑。");
@@ -83,9 +94,11 @@ namespace DeskForma
         {
             if (quitting) return;
             ClearGuides();
+            if(pageTransition!=null || pageDragging) FinishPageTransition();
             Grid = new Placement(State.Current);
             foreach (var tile in tiles) tile.Place();
             PositionDock(); Arrange();
+            PositionPageGrip();
             if (ambient != null) PositionAmbient(ambient);
         }
         void PositionDock()
@@ -103,15 +116,21 @@ namespace DeskForma
             }
         }
         public void Changed() { dirty = true; save.Stop(); save.Start(); }
+        internal bool SaveNow() {save.Stop();return Flush();}
         bool Flush()
         {
             if (!dirty) return true;
-            try { store.Save(State); dirty = false; saveFailed = false; return true; }
+            try { store.Save(State); dirty = false; saveFailed = false; }
             catch (Exception ex)
             {
                 if (!saveFailed) Tell("无法保存桌面：" + ex.Message);
-                saveFailed = true; save.Interval = TimeSpan.FromSeconds(5); save.Start(); return false;
+                saveFailed = true; save.Interval = TimeSpan.FromSeconds(5); save.Start();
+                if(SaveCompleted!=null) SaveCompleted(false);
+                return false;
             }
+            save.Interval=TimeSpan.FromMilliseconds(450);
+            if(SaveCompleted!=null) SaveCompleted(true);
+            return true;
         }
         void Tell(string message,bool ambientNotice=false)
         {
@@ -124,25 +143,29 @@ namespace DeskForma
         void Arrange()
         {
             if (quitting || desktop == null || dock == null) return;
-            desktop.Arrange(tiles.Select(t => t.Window).Concat(new[] { dock }));
+            desktop.Arrange(tiles.Select(t => t.Window).Concat(new[] { dock,pageGrip }.Where(w=>w!=null)));
+            SyncWallpaperIcons();
         }
         void Rebuild()
         {
             ClearGuides();
+            StopPageTransition();
             rebuilding = true;
             foreach (var tile in tiles) tile.Window.Close();
             tiles.Clear(); if (dock != null) dock.Close();
             rebuilding = false;
+            UpdateFolderSources();
             Grid = new Placement(State.Current);
             foreach (var model in State.Current.Tiles)
             {
                 var tile = new TileWindow(this,model); tiles.Add(tile);
                 WatchClose(tile.Window);
-                if (!hidden) tile.Window.Show();
+                if (!hidden && !wallpaperPage) tile.Window.Show();
             }
             BuildDock();
             WatchClose(dock);
             SyncDock();
+            SyncPageGrip();
             Arrange(); Pulse();
         }
         void WatchClose(Window window)
@@ -189,6 +212,8 @@ namespace DeskForma
         {
             var m = V.Menu(DeskTheme.For(State.Current.Theme));
             V.Item(m,"全屏息屏界面",Ambient);
+            V.Item(m,"息屏小组件设置…",AmbientSettings);
+            V.Item(m,wallpaperPage ? "返回桌面页" : "切换到纯壁纸页",ToggleWallpaperPage);
             V.Item(m,"桌面主题…",ThemePicker);
             V.Item(m,State.AlwaysShowToolbar ? "取消固定工具栏" : "固定工具栏",ToggleDockPin);
             V.Item(m,"专注记录",FocusHistory);
@@ -220,33 +245,41 @@ namespace DeskForma
         {
             var menu=V.Menu(DeskTheme.For(State.Current.Theme));
             menu.MinWidth=218;
-            V.Item(menu,hidden ? "显示桌面组件" : "隐藏桌面组件",ToggleVisibility);
+            V.Item(menu,hidden || wallpaperPage ? "显示桌面组件" : "隐藏桌面组件",ToggleVisibility);
             V.Item(menu,Editing ? "完成编辑" : "编辑桌面     Ctrl+Alt+D",()=>SetEditing(!Editing));
             V.Item(menu,dock!=null && dock.IsVisible ? "收起工具栏" : "显示工具栏",ToggleDock);
             V.Item(menu,State.AlwaysShowToolbar ? "取消固定工具栏" : "固定工具栏",ToggleDockPin);
             menu.Items.Add(new Separator());
             V.Item(menu,"切换布局…",Layouts);
+            V.Item(menu,(wallpaperPage ? "返回桌面页" : "切换到纯壁纸页")+(desktop!=null && desktop.PageKeyReady ? "    Ctrl+Alt+PgDn" : ""),ToggleWallpaperPage);
+            V.Item(menu,State.PageGesturesEnabled ? "关闭底边滑动翻页" : "启用底边滑动翻页",TogglePageGrip);
             V.Item(menu,"桌面主题…",ThemePicker);
+            V.Item(menu,"新建收纳文件夹",NewCollection);
+            V.Item(menu,"打开收纳总目录",OpenCollections);
             V.Item(menu,"组件库…",Library);
             menu.Items.Add(new Separator());
             V.Item(menu,"快速添加待办…",NewTask);
             V.Item(menu,"全屏息屏     Ctrl+Alt+L",Ambient);
+            if(!State.Current.Tiles.Any(t=>t.Kind==Kind.AmbientEntry))
+                V.Item(menu,"添加桌面息屏入口",()=>AddTile(Tile.New(Kind.AmbientEntry,0,0)));
+            V.Item(menu,"息屏小组件设置…",AmbientSettings);
             V.Item(menu,"退出桌构",Quit);
             return menu;
         }
         void SwitchLayout(Layout layout)
         {
-            Editing=false;temporaryDock=false;
+            Editing=false;temporaryDock=false;wallpaperPage=false;
             State.Active=State.Layouts.IndexOf(layout);Changed();Rebuild();
         }
         void SyncDock()
         {
-            bool visible=!hidden && (Editing || temporaryDock || State.AlwaysShowToolbar);
+            bool visible=!hidden && !wallpaperPage && (Editing || temporaryDock || State.AlwaysShowToolbar);
             if(visible && !dock.IsVisible) dock.Show();
             else if(!visible && dock.IsVisible) dock.Hide();
         }
         internal void ToggleDock()
         {
+            if(wallpaperPage) {temporaryDock=true;SetWallpaperPage(false,false);return;}
             if(hidden) {temporaryDock=true;ToggleVisibility();return;}
             if(dock.IsVisible)
             {
@@ -264,7 +297,7 @@ namespace DeskForma
         }
         public void SetEditing(bool value)
         {
-            Editing = value; hidden = false;temporaryDock=false; Rebuild();
+            Editing = value; hidden = false;temporaryDock=false;wallpaperPage=false; Rebuild();
             if (value)
             {
                 dock.Activate();
@@ -274,6 +307,8 @@ namespace DeskForma
         void ToggleVisibility()
         {
             ClearGuides();
+            if(wallpaperPage) {hidden=false;SetWallpaperPage(false,false);return;}
+            if(pageTransition!=null || pageDragging) FinishPageTransition();
             hidden = !hidden;
             foreach (var t in tiles) { if (hidden) t.Window.Hide(); else t.Window.Show(); }
             SyncDock();
@@ -282,8 +317,8 @@ namespace DeskForma
         public void Library()
         {
             StackPanel body;
-            var dialog = V.Dialog("组件库",430,560,out body);
-            var details = new [] {"当地时间、日期与轨道表盘","整理应用、文件、文件夹和网页","快速勾选任务，关联专注记录","专注与休息倒计时","自动保存灵感，转换为待办","月历、日期标记与当日日程","可暂停的倒计时与定点闹钟"};
+            var dialog = V.Dialog("组件库",430,620,out body);
+            var details = new [] {"当地时间、日期与轨道表盘","整理应用、文件、文件夹和网页","快速勾选任务，关联专注记录","专注与休息倒计时","自动保存灵感，转换为待办","月历、日期标记与当日日程","可暂停的倒计时与定点闹钟","单击桌面卡片进入全屏息屏"};
             foreach (Kind k in Enum.GetValues(typeof(Kind)))
             {
                 var kind = k;
@@ -302,6 +337,11 @@ namespace DeskForma
         }
         public void AddTile(Tile tile)
         {
+            if(tile.Kind==Kind.AmbientEntry && PlaceAmbientEntry(tile))
+            {
+                State.Current.Tiles.Add(tile);Changed();SetEditing(false);
+                return;
+            }
             // Try empty grid positions on the selected screen before falling back to a staggered overlay.
             bool placed = false;
             for (double y = 0; y <= (Grid.Area.Bottom-Grid.OriginY)/Grid.Scale-tile.Height && !placed; y += 32)
@@ -314,9 +354,29 @@ namespace DeskForma
             if (!placed) { tile.X += 24; tile.Y += 24; }
             State.Current.Tiles.Add(tile); Changed(); SetEditing(true);
         }
+        bool PlaceAmbientEntry(Tile tile)
+        {
+            var area=Grid.Area;
+            double width=tile.Width*Grid.Scale,height=tile.Height*Grid.Scale;
+            var occupied=tiles.Select(t=>new Rect(t.Window.Left,t.Window.Top,t.Window.Width,t.Window.Height))
+                .Concat(new[]{new Rect(dock.Left,dock.Top,dock.Width,dock.Height)}).ToArray();
+            for(double y=Math.Max(Grid.OriginY,area.Top+10);y+height+10<=area.Bottom;y+=24)
+                for(double x=area.Right-width-10;x>=area.Left+10;x-=24)
+                {
+                    var box=new Rect(x-6,y-6,width+12,height+12);
+                    if(occupied.Any(r=>r.IntersectsWith(box))) continue;
+                    tile.X=(x-Grid.OriginX)/Grid.Scale;tile.Y=(y-Grid.OriginY)/Grid.Scale;
+                    return true;
+                }
+            return false;
+        }
         public void Remove(Tile tile)
         {
-            if (!V.Confirm("移除组件","“"+tile.Title+"”及它专有的便签内容或快捷入口会从当前布局中移除。","移除")) return;
+            var confirm=tile.FolderMode==FolderMode.Collection ?
+                "收纳文件会保存在本地。可从托盘的「打开收纳总目录」找到它们。" :
+                "“"+tile.Title+"”及它专有的便签内容或快捷入口会从当前布局中移除。";
+            if (!V.Confirm("移除组件",confirm,"移除")) return;
+            State.Current.DesktopAssignments.RemoveAll(assignment=>assignment.FolderId==tile.FolderId);
             State.Current.Tiles.Remove(tile); Changed(); Rebuild();
         }
         public void NewTask()
@@ -324,7 +384,11 @@ namespace DeskForma
             var name = V.Ask("添加待办","");
             if (!String.IsNullOrWhiteSpace(name)) AddTask(name);
         }
-        public void AddTask(string name) { State.Tasks.Insert(0,new Todo {Text=name}); Mutated(Kind.Tasks); }
+        public Todo AddTask(string name,string details="")
+        {
+            var task=new Todo {Text=name,Details=details};
+            State.Tasks.Insert(0,task);Mutated(Kind.Tasks);return task;
+        }
         public void Pulse()
         {
             if (quitting) return;
@@ -333,8 +397,15 @@ namespace DeskForma
             var reminders = State.TakeReminders(utc);
             if (reminders.Count > 0)
             {
-                Tell(String.Join(Environment.NewLine,reminders.Take(3).Select(e => e.Day.ToString("M/d") + "  " + e.Text))
+                Tell(String.Join(Environment.NewLine,reminders.Take(3).Select(e => (e.EveryYear ? e.LastNotifiedDay : e.Day).ToString("M/d") + "  " + e.Text))
                     + (reminders.Count > 3 ? " 等 " + reminders.Count + " 项日程" : ""),true);
+                Changed();
+            }
+            var taskReminders=State.TakeTaskReminders(utc);
+            if(taskReminders.Count>0)
+            {
+                Tell("待办提醒 · "+String.Join("、",taskReminders.Take(3).Select(t=>t.Text))
+                    +(taskReminders.Count>3 ? " 等 "+taskReminders.Count+" 项" : ""),true);
                 Changed();
             }
             if (State.FinishFocus(utc))
@@ -368,22 +439,32 @@ namespace DeskForma
                 if (tray!=null) tray.ShowBalloonTip(5000,"DeskForma · 计时提醒",String.Join(Environment.NewLine,alerts.Take(3)),Forms.ToolTipIcon.Info);
                 foreach(var tile in tiles.Where(w=>w.Tile.Kind==Kind.Alarm)) tile.UpdateTime(now,false);
             }
-            if (!hidden && ambient==null && desktop.DesktopVisible &&
+            if (!hidden && !wallpaperPage && ambient==null && desktop.DesktopVisible &&
                 tiles.Any(t=>t.Tile.Kind==Kind.Alarm && t.Tile.Alarm.TimerEndUtc!=DateTime.MinValue)) next=Math.Min(next,1);
-            foreach (var item in State.Events.Where(e => !e.Notified && e.Lead >= 0))
-                next = Math.Min(next,(item.AlertUtc-now.ToUniversalTime()).TotalSeconds);
+            foreach(var item in State.Events)
+            {
+                var alert=item.NextAlert(utc);
+                if(alert.HasValue) next=Math.Min(next,(alert.Value-utc).TotalSeconds);
+            }
+            foreach(var task in State.Tasks.Where(t=>!t.Done && !t.Reminded && t.ReminderUtc!=DateTime.MinValue))
+                next=Math.Min(next,(task.ReminderUtc-utc).TotalSeconds);
             if (State.Focus.Running)
             {
                 double until = (State.Focus.EndUtc-now.ToUniversalTime()).TotalSeconds;
                 next = Math.Min(next,until);
-                if (!hidden && ambient==null && desktop.DesktopVisible && tiles.Any(t=>t.Tile.Kind == Kind.Focus)) next = Math.Min(next,1);
+                if (!hidden && !wallpaperPage && ambient==null && desktop.DesktopVisible && tiles.Any(t=>t.Tile.Kind == Kind.Focus)) next = Math.Min(next,1);
+                if (ambientFocus!=null) next=Math.Min(next,1);
             }
+            if(ambientFocus!=null) ambientFocus(now);
             tick.Interval = TimeSpan.FromMilliseconds(Math.Max(80,next*1000+12)); tick.Start();
         }
         public void Quit() { if (Flush()) { quitting = true; app.Shutdown(); } }
         void Dispose()
         {
             quitting=true; save.Stop(); tick.Stop();
+            StopPageTransition();
+            desktopIcons.Release();
+            liveFolders.Dispose();
             Weather.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= PreferencesChanged; SystemEvents.PowerModeChanged -= PowerChanged;
             if (desktop != null) desktop.Dispose();

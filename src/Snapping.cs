@@ -24,22 +24,25 @@ namespace DeskForma
     static class Snapping
     {
         const double Reach = 10;
-        public static SnapResult Move(Rect desired, Rect workArea, Rect[] neighbors, int gap, bool resize, bool enabled)
+        internal static readonly Size DefaultMinimumSize=new Size(216,176);
+        public static SnapResult Move(Rect desired, Rect workArea, Rect[] neighbors, int gap, bool resize, bool enabled,
+            Size? minimumSize=null)
         {
             var bounds = Constrain(desired,workArea,resize);
             if (!enabled) return new SnapResult { Bounds = bounds };
-            var x = Match(bounds, workArea, neighbors, gap, resize, true);
+            Size minimum=minimumSize ?? DefaultMinimumSize;
+            var x = Match(bounds, workArea, neighbors, gap, resize, true,minimum.Width);
             bounds = Apply(bounds,x.Position,resize,true);
-            var y = Match(bounds, workArea, neighbors, gap, resize, false);
+            var y = Match(bounds, workArea, neighbors, gap, resize, false,minimum.Height);
             var snapped = Apply(bounds,y.Position,resize,false);
             return new SnapResult { Bounds = snapped, X = x, Y = y };
         }
 
-        static SnapMatch Match(Rect moving, Rect area, Rect[] neighbors, int gap, bool resize, bool horizontal)
+        static SnapMatch Match(Rect moving, Rect area, Rect[] neighbors, int gap, bool resize, bool horizontal,double minimum)
         {
             double start = Start(moving,horizontal), end = End(moving,horizontal);
             double length = end - start, anchor = resize ? end : start;
-            double min = resize ? start + Math.Min(horizontal ? 216 : 176,End(area,horizontal)-start) : Start(area,horizontal);
+            double min = resize ? start + Math.Min(minimum,End(area,horizontal)-start) : Start(area,horizontal);
             double max = resize ? Math.Min(End(area,horizontal),start + (horizontal ? 640 : 512)) : End(area,horizontal)-length;
 
             var best = new SnapMatch { Position = Clamp(Placement.Snap(anchor),min,max), Distance = Reach + 1 };

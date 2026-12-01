@@ -37,6 +37,7 @@ namespace DeskForma
         bool pending, disposed;
         public bool HotKeyReady { get; private set; }
         public bool AmbientKeyReady { get; private set; }
+        public bool PageKeyReady { get; private set; }
         public bool DesktopVisible { get; private set; }
         public static void ToolWindow(Window window,bool clickThrough)
         {
@@ -53,7 +54,7 @@ namespace DeskForma
         {
             var name = new StringBuilder(80); GetClassName(w, name, name.Capacity); return name.ToString();
         }
-        public DesktopLayer(Action update, Action shortcut,Action ambient)
+        public DesktopLayer(Action update, Action shortcut,Action ambient,Action page)
         {
             this.update = update;
             dispatcher = Dispatcher.CurrentDispatcher;
@@ -64,10 +65,12 @@ namespace DeskForma
             signals.AddHook(delegate(IntPtr w,int msg,IntPtr wp,IntPtr lp,ref bool handled) {
                 if (msg == 0x312 && wp.ToInt32() == 1) { handled = true; dispatcher.BeginInvoke(shortcut); }
                 if (msg == 0x312 && wp.ToInt32() == 2) { handled = true; dispatcher.BeginInvoke(ambient); }
+                if (msg == 0x312 && wp.ToInt32() == 3) { handled = true; dispatcher.BeginInvoke(page); }
                 return IntPtr.Zero;
             });
             HotKeyReady = RegisterHotKey(signals.Handle,1,0x4003,0x44); // Ctrl+Alt+D
             AmbientKeyReady = RegisterHotKey(signals.Handle,2,0x4003,0x4C); // Ctrl+Alt+L
+            PageKeyReady = RegisterHotKey(signals.Handle,3,0x4003,0x22); // Ctrl+Alt+PageDown
         }
         public void Queue()
         {
@@ -117,6 +120,7 @@ namespace DeskForma
             if (hook != IntPtr.Zero) UnhookWinEvent(hook);
             if (HotKeyReady) UnregisterHotKey(signals.Handle,1);
             if (AmbientKeyReady) UnregisterHotKey(signals.Handle,2);
+            if (PageKeyReady) UnregisterHotKey(signals.Handle,3);
             signals.Dispose();
         }
     }
