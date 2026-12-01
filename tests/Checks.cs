@@ -432,6 +432,8 @@ namespace DeskForma
         static void TestWeatherClock(Studio studio)
         {
             var tile=Tile.New(Kind.Clock,0,0);
+            tile.Height=176;
+            tile.Theme=ThemeId.Glass;
             tile.WeatherEnabled=true;
             tile.ClockCity=new WeatherCity {Name="深圳",Latitude=22.54,Longitude=114.06};
             var widget=new TileWindow(studio,tile);

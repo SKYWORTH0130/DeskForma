@@ -126,18 +126,24 @@ namespace DeskForma
         void Clock()
         {
             if(!(draftClockHeader ?? Tile.HideClockHeader)) Header(null);
-            date=V.Text("",13,ink); date.Margin=new Thickness(2,0,0,1); V.DockBottom(body,date);
+            var readout=new StackPanel {VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(2,0,0,0)};
+            time=V.Text("",60,ink);time.FontFamily=V.Display;
+            readout.Children.Add(time);
             weatherLine=null;
             if(Tile.WeatherEnabled && Tile.ClockCity!=null)
             {
                 weatherLine=V.Text("",13,ink);
-                var weather=V.Button(weatherLine,ClockWeatherSettings,"设置时钟天气",theme.Tint);
-                weather.MinHeight=21;weather.Padding=new Thickness(6,1,6,1);
+                var weather=V.Button(weatherLine,ClockWeatherSettings,"设置时钟天气",hover:theme.Tint);
+                weather.MinHeight=20;weather.Padding=new Thickness(0,1,4,1);
                 weather.HorizontalAlignment=HorizontalAlignment.Left;
-                weather.Margin=new Thickness(0,3,0,0);V.DockBottom(body,weather);
+                weather.HorizontalContentAlignment=HorizontalAlignment.Left;
+                weather.MaxWidth=Math.Max(80,Tile.Width-34);
+                weather.Margin=new Thickness(0,5,0,0);
+                readout.Children.Add(weather);
             }
-            time=V.Text("",62,ink); time.FontFamily=V.Display; time.VerticalAlignment=VerticalAlignment.Bottom;
-            body.Children.Add(time);UpdateTime(DateTime.Now,true);
+            date=V.Text("",12,muted);date.Margin=new Thickness(0,3,0,0);
+            readout.Children.Add(date);
+            body.Children.Add(readout);UpdateTime(DateTime.Now,true);
         }
         public void UpdateTime(DateTime now,bool minute)
         {

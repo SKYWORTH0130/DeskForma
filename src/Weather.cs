@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Threading;
 
 namespace DeskForma
@@ -164,8 +165,15 @@ namespace DeskForma
                 return;
             }
             bool old=failed || DateTime.UtcNow-weather.FetchedUtc>TimeSpan.FromMinutes(40);
-            weatherLine.Text=city+"  "+weather.Degrees+"  "+weather.Condition+(old ? "  ·  缓存" :
+            string details="  "+weather.Condition+(old ? "  ·  缓存" :
                 Tile.Width>=260 ? "  "+weather.Low.ToString("0")+"°–"+weather.High.ToString("0")+"°" : "");
+            if(weatherLine.Text!=city+"  "+weather.Degrees+details)
+            {
+                weatherLine.Inlines.Clear();
+                weatherLine.Inlines.Add(new Run(city+"  "));
+                weatherLine.Inlines.Add(new Run(weather.Degrees) {FontWeight=FontWeights.SemiBold});
+                weatherLine.Inlines.Add(new Run(details) {Foreground=V.Brush(muted),FontSize=12});
+            }
             weatherLine.ToolTip="Open-Meteo · 获取于 "+weather.FetchedUtc.ToLocalTime().ToString("HH:mm");
             if(cardArt!=null) cardArt.SetSky(weather.Day,weather.Condition);
         }

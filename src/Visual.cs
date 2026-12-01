@@ -400,8 +400,10 @@ namespace DeskForma
             Color tint=sky==null ? accent : isDay && !cloudy ? Color.FromRgb(244,176,100) :
                 cloudy ? Color.FromRgb(137,193,227) : Color.FromRgb(154,155,234);
             var glow=new RadialGradientBrush(Color.FromArgb(84,tint.R,tint.G,tint.B),Color.FromArgb(0,tint.R,tint.G,tint.B));
-            glow.Center=new Point(.71,.42);glow.GradientOrigin=glow.Center;glow.RadiusX=.58;glow.RadiusY=.69;
+            glow.Center=sky==null ? new Point(.71,.42) : new Point(.77,.36);
+            glow.GradientOrigin=glow.Center;glow.RadiusX=.54;glow.RadiusY=.62;
             dc.DrawRectangle(glow,null,new Rect(0,0,264,208));
+            if(sky!=null) dc.PushTransform(new TranslateTransform(8,-5));
             dc.PushTransform(new RotateTransform(-27,204,92));
             for(int ring=0;ring<6;ring++)
             {
@@ -437,6 +439,7 @@ namespace DeskForma
                     }
                 }
             }
+            if(sky!=null) dc.Pop();
             dc.Pop(); dc.Pop();
         }
     }
