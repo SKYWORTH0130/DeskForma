@@ -19,6 +19,7 @@ namespace DeskForma
         TextBlock time, date, remaining, focusLabel;
         DateTime month = new DateTime(DateTime.Today.Year,DateTime.Today.Month,1), lastDay = DateTime.Today;
         string ink, muted;
+        DeskTheme theme;
         static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
         public TileWindow(Studio studio, Tile tile)
         {
@@ -39,16 +40,15 @@ namespace DeskForma
         }
         public void Draw()
         {
-            ink=Tile.Alternate ? V.Ink : V.Paper;
-            muted=Tile.Alternate ? V.Soft : "#BCBBD5";
-            string fill=Tile.Alternate ? "#F8F7FF" : Tile.Kind==Kind.Clock ? "#24223D" : V.Panel;
+            theme=DeskTheme.For(studio.State.Current,Tile);
+            ink=theme.Ink; muted=theme.Muted;
             surface=new Grid { Width=Tile.Width,Height=Tile.Height };
-            var background=V.Box(null,fill,19,0);
-            background.Opacity=Math.Max(.25,Math.Min(1,Tile.Opacity/100.0));
+            var background=V.Box(null,theme.Card,19,0);
+            background.Opacity=Math.Max(.25,Math.Min(1,theme.CardOpacity(Tile)/100.0));
             surface.Children.Add(background);
-            if(Tile.Kind==Kind.Clock && !Tile.Alternate) surface.Children.Add(new Orbit {Opacity=background.Opacity});
+            if(Tile.Kind==Kind.Clock) surface.Children.Add(new Orbit(theme.Accent) {Opacity=background.Opacity});
             var rim=V.Box(null,"#00000000",19,0);
-            rim.IsHitTestVisible=false;rim.BorderBrush=V.Brush(Tile.Alternate ? "#DAD9EC" : "#464760");rim.BorderThickness=new Thickness(1);
+            rim.IsHitTestVisible=false;rim.BorderBrush=V.Brush(theme.Border);rim.BorderThickness=new Thickness(1);
             surface.Children.Add(rim);
             body=new DockPanel {Margin=new Thickness(16,13,16,13)};
             surface.Children.Add(body);
@@ -60,6 +60,7 @@ namespace DeskForma
                 case Kind.Note: Note(); break;
                 case Kind.Folder: Folder(); break;
                 case Kind.Calendar: Calendar(); break;
+                case Kind.Alarm: AlarmCard(); break;
             }
             if(studio.Editing) Editor();
             var frame=new Viewbox { Stretch=Stretch.Fill, Child=surface };
@@ -112,6 +113,7 @@ namespace DeskForma
         }
         public void UpdateTime(DateTime now,bool minute)
         {
+            if(Tile.Kind==Kind.Alarm) UpdateAlarmCard(now.ToUniversalTime());
             if(Tile.Kind==Kind.Clock && minute)
             {
                 time.Text=now.ToString("HH:mm");date.Text=now.ToString("M 月 d 日    dddd",Chinese);
@@ -136,8 +138,8 @@ namespace DeskForma
             var summary=new DockPanel {Margin=new Thickness(0,5,0,0)};
             var count=V.Text(done+" / "+tasks.Count+" 已完成",11,muted);count.Margin=new Thickness(0,0,10,0);
             summary.Children.Add(count);
-            var track=new ProgressBar {Height=3,Maximum=Math.Max(1,tasks.Count),Value=done,Foreground=V.Brush(V.Mint),
-                Background=V.Brush(V.Wash),BorderThickness=new Thickness(0)};
+            var track=new ProgressBar {Height=3,Maximum=Math.Max(1,tasks.Count),Value=done,Foreground=V.Brush(theme.Accent),
+                Background=V.Brush(theme.Tint),BorderThickness=new Thickness(0)};
             summary.Children.Add(track); V.DockBottom(body,summary);
             var list=new StackPanel();
             foreach(var t in tasks.OrderBy(t=>t.Done))
@@ -155,7 +157,7 @@ namespace DeskForma
                 if(t.Due!=DateTime.MinValue) details.Children.Add(V.Text(t.Due.ToString("M/d")+" 截止",10,muted));
                 row.Children.Add(details);list.Children.Add(row);
             }
-            if(tasks.Count==0) list.Children.Add(V.Button(V.Text("＋  添加第一项待办",14,ink),studio.NewTask,"添加待办",V.Wash));
+            if(tasks.Count==0) list.Children.Add(V.Button(V.Text("＋  添加第一项待办",14,ink),studio.NewTask,"添加待办",theme.Tint));
             body.Children.Add(new ScrollViewer {Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         }
         void Note()
@@ -181,9 +183,9 @@ namespace DeskForma
             var reset=V.ActionIcon("\uE72C","重置本轮",ink,() => {
                 focus.Reset();studio.Mutated(Kind.Focus);studio.Pulse();
             }); DockPanel.SetDock(reset,Dock.Right);controls.Children.Add(reset);
-            var toggle=V.Button(V.Text(focus.Running ? "Ⅱ   暂停" : "▷   "+(focus.Rest ? "开始休息" : (focus.Remaining<focus.Minutes*60 ? "继续专注" : "开始专注")),13,V.Ink),() => {
+            var toggle=V.Button(V.Text(focus.Running ? "Ⅱ   暂停" : "▷   "+(focus.Rest ? "开始休息" : (focus.Remaining<focus.Minutes*60 ? "继续专注" : "开始专注")),13,theme.OnAccent),() => {
                 studio.Pulse();focus.Toggle(DateTime.UtcNow);studio.Mutated(Kind.Focus);studio.Pulse();
-            },"开始、暂停或继续计时",V.Mint);
+            },"开始、暂停或继续计时",theme.Accent);
             controls.Children.Add(toggle);V.DockBottom(body,controls);
             var stack=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
             remaining=V.Text("",48,ink);remaining.FontFamily=V.Display;
@@ -208,9 +210,9 @@ namespace DeskForma
                 if(n<1 || n>DateTime.DaysInMonth(month.Year,month.Month)) {grid.Children.Add(new Border()); continue;}
                 var selected=month.AddDays(n-1); bool today=selected==DateTime.Today;
                 bool has=studio.State.Events.Any(e=>e.Day.Date==selected) || studio.State.Tasks.Any(t=>t.Due.Date==selected);
-                var label=Center(n.ToString(),12,today ? V.Ink : ink);
+                var label=Center(n.ToString(),12,today ? theme.OnAccent : ink);
                 if(has) {label.TextDecorations=TextDecorations.Underline;label.FontWeight=FontWeights.Bold;}
-                var b=V.Button(label,() => studio.Day(selected),selected.ToString("M 月 d 日")+(has ? " · 有日程" : ""),today ? V.Mint : "#00000000");
+                var b=V.Button(label,() => studio.Day(selected),selected.ToString("M 月 d 日")+(has ? " · 有日程" : ""),today ? theme.Accent : "#00000000");
                 b.MinHeight=0;grid.Children.Add(b);
             }
             body.Children.Add(grid);

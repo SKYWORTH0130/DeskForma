@@ -7,12 +7,13 @@ using System.Xml.Serialization;
 
 namespace DeskForma
 {
-    public enum Kind { Clock, Folder, Tasks, Focus, Note, Calendar }
+    public enum Kind { Clock, Folder, Tasks, Focus, Note, Calendar, Alarm }
+    public enum ThemeId { Inherit, Night, Fog, Moss, Sand, Glass }
 
     public static class Catalog
     {
-        public static readonly string[] Names = { "时钟", "大文件夹", "待办事项", "专注计时", "便签", "日历" };
-        public static readonly string[] Symbols = { "\uE917", "\uE8B7", "\uE9D5", "\uE916", "\uE70B", "\uE787" };
+        public static readonly string[] Names = { "时钟", "大文件夹", "待办事项", "专注计时", "便签", "日历", "计时器与闹钟" };
+        public static readonly string[] Symbols = { "\uE917", "\uE8B7", "\uE9D5", "\uE916", "\uE70B", "\uE787", "\uEA8F" };
         public static string Name(Kind kind) { return Names[(int)kind]; }
         public static string Symbol(Kind kind) { return Symbols[(int)kind]; }
     }
@@ -29,7 +30,9 @@ namespace DeskForma
         public string Title = "", Note = "";
         public List<Entry> Entries = new List<Entry>();
         public double X, Y, Width = 264, Height = 208;
-        public bool Locked, Alternate;
+        public bool Locked, Alternate, CustomOpacity;
+        public ThemeId Theme;
+        public AlarmState Alarm;
         public int Opacity = 96;
         public void Include(string target)
         {
@@ -42,11 +45,12 @@ namespace DeskForma
         {
             var copy = (Tile)MemberwiseClone();
             copy.Entries = Entries.Select(e => new Entry(e.Name, e.Target)).ToList();
+            if (Alarm != null) copy.Alarm = Alarm.CopySettings();
             return copy;
         }
         public static Tile New(Kind kind, double x, double y)
         {
-            return new Tile { Kind = kind, Title = Catalog.Name(kind), X = x, Y = y };
+            return new Tile { Kind = kind, Title = Catalog.Name(kind), X = x, Y = y, Alarm = kind==Kind.Alarm ? new AlarmState() : null };
         }
     }
     public class Layout
@@ -54,10 +58,12 @@ namespace DeskForma
         public string Name = "", Monitor = "";
         public int Gap = 16;
         public bool FreePlacement;
+        public ThemeId Theme = ThemeId.Night;
         public List<Tile> Tiles = new List<Tile>();
         public Layout Copy(string name)
         {
-            return new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Tiles = Tiles.Select(w => w.Copy()).ToList() };
+            return new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Theme = Theme,
+                Tiles = Tiles.Select(w => w.Copy()).ToList() };
         }
     }
     public class Todo
@@ -109,14 +115,20 @@ namespace DeskForma
 
     public class Workspace
     {
-        public int Version = 1, Active;
+        public const int CurrentVersion = 2;
+        public int Version = CurrentVersion, Active;
         public bool Muted;
+        public bool AlwaysShowToolbar;
         public List<Layout> Layouts = new List<Layout>();
         public List<Todo> Tasks = new List<Todo>();
         public List<Agenda> Events = new List<Agenda>();
         public List<Session> Sessions = new List<Session>();
         public FocusState Focus = new FocusState();
         [XmlIgnore] public Layout Current { get { return Layouts[Active]; } }
+        [XmlIgnore] public IEnumerable<Tile> Alarms
+        {
+            get { return Layouts.SelectMany(layout=>layout.Tiles).Where(tile=>tile.Kind==Kind.Alarm && tile.Alarm!=null); }
+        }
         public List<Agenda> TakeReminders(DateTime utc)
         {
             var due = Events.Where(e => !e.Notified && e.Lead >= 0 && e.AlertUtc <= utc).ToList();
@@ -171,9 +183,11 @@ namespace DeskForma
             using (var xml = XmlReader.Create(file, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
             {
                 var state = (Workspace)Serializer.Deserialize(xml);
-                if (state.Version != 1) throw new NotSupportedException("此数据版本需要更新的 DeskForma。");
+                if (state.Version < 1 || state.Version > Workspace.CurrentVersion)
+                    throw new NotSupportedException("此数据版本需要更新的 DeskForma。");
                 if (state.Layouts.Count == 0 || state.Active < 0 || state.Active >= state.Layouts.Count)
                     throw new InvalidDataException("布局索引无效。");
+                state.Version = Workspace.CurrentVersion;
                 return state;
             }
         }

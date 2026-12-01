@@ -71,7 +71,7 @@ namespace DeskForma
                 var img=Launcher.Icon(e.Target);
                 UIElement glyph=img==null ? (UIElement)V.Icon(Launcher.Web(e.Target) ? "\uE774" : "\uE8B7",22,ink)
                     : new Image {Source=img,Width=25,Height=25};
-                var icon=V.Box(glyph,V.Wash,9,4);icon.Width=34;icon.Height=34;stack.Children.Add(icon);
+                var icon=V.Box(glyph,theme.Tint,9,4);icon.Width=34;icon.Height=34;stack.Children.Add(icon);
                 var label=Center(e.Name,10,ink); label.MaxWidth=46; label.Margin=new Thickness(0,3,0,1); stack.Children.Add(label);
                 grid.Children.Add(V.Button(stack,() => Launcher.Open(entry),entry.Name+Environment.NewLine+entry.Target));
             }

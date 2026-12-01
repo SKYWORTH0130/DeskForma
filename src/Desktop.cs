@@ -36,6 +36,7 @@ namespace DeskForma
         IntPtr hook;
         bool pending, disposed;
         public bool HotKeyReady { get; private set; }
+        public bool AmbientKeyReady { get; private set; }
         public bool DesktopVisible { get; private set; }
         public static void ToolWindow(Window window,bool clickThrough)
         {
@@ -52,7 +53,7 @@ namespace DeskForma
         {
             var name = new StringBuilder(80); GetClassName(w, name, name.Capacity); return name.ToString();
         }
-        public DesktopLayer(Action update, Action shortcut)
+        public DesktopLayer(Action update, Action shortcut,Action ambient)
         {
             this.update = update;
             dispatcher = Dispatcher.CurrentDispatcher;
@@ -62,9 +63,11 @@ namespace DeskForma
             signals = new HwndSource(p);
             signals.AddHook(delegate(IntPtr w,int msg,IntPtr wp,IntPtr lp,ref bool handled) {
                 if (msg == 0x312 && wp.ToInt32() == 1) { handled = true; dispatcher.BeginInvoke(shortcut); }
+                if (msg == 0x312 && wp.ToInt32() == 2) { handled = true; dispatcher.BeginInvoke(ambient); }
                 return IntPtr.Zero;
             });
             HotKeyReady = RegisterHotKey(signals.Handle,1,0x4003,0x44); // Ctrl+Alt+D
+            AmbientKeyReady = RegisterHotKey(signals.Handle,2,0x4003,0x4C); // Ctrl+Alt+L
         }
         public void Queue()
         {
@@ -76,6 +79,11 @@ namespace DeskForma
         {
             foreach (var window in windows)
                 SetWindowPos(new WindowInteropHelper(window).Handle,IntPtr.Zero,0,0,0,0,0x0013 | 0x0200);
+        }
+        public static void FillMonitor(Window window,Forms.Screen screen)
+        {
+            var bounds=screen.Bounds;
+            SetWindowPos(new WindowInteropHelper(window).Handle,new IntPtr(-1),bounds.X,bounds.Y,bounds.Width,bounds.Height,0x10);
         }
         public void Arrange(IEnumerable<Window> windows)
         {
@@ -108,6 +116,7 @@ namespace DeskForma
             disposed = true;
             if (hook != IntPtr.Zero) UnhookWinEvent(hook);
             if (HotKeyReady) UnregisterHotKey(signals.Handle,1);
+            if (AmbientKeyReady) UnregisterHotKey(signals.Handle,2);
             signals.Dispose();
         }
     }

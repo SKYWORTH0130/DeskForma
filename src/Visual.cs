@@ -316,22 +316,26 @@ namespace DeskForma
     // Retained artwork. Time updates replace text only.
     sealed class Orbit : FrameworkElement
     {
+        readonly Color accent;
+        public Orbit(string color) { accent=(Color)ColorConverter.ConvertFromString(color); }
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 0 || h <= 0) return;
             dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h), 19,19));
             dc.PushTransform(new ScaleTransform(w / 264, h / 208));
-            var glow=new RadialGradientBrush(Color.FromArgb(186,113,94,216),Color.FromArgb(0,113,94,216));
+            var glow=new RadialGradientBrush(Color.FromArgb(84,accent.R,accent.G,accent.B),Color.FromArgb(0,accent.R,accent.G,accent.B));
             glow.Center=new Point(.71,.42);glow.GradientOrigin=glow.Center;glow.RadiusX=.58;glow.RadiusY=.69;
             dc.DrawRectangle(glow,null,new Rect(0,0,264,208));
             dc.PushTransform(new RotateTransform(-27,204,92));
             for(int ring=0;ring<6;ring++)
             {
-                dc.DrawEllipse(null,new Pen(V.Brush(ring==2 ? "#9CBAACFF" : "#439E92E6"),.85),new Point(204,92),34+ring*14,17+ring*10);
+                dc.DrawEllipse(null,new Pen(new SolidColorBrush(Color.FromArgb((byte)(ring==2 ? 146 : 62),accent.R,accent.G,accent.B)),.85),
+                    new Point(204,92),34+ring*14,17+ring*10);
             }
-            dc.DrawEllipse(V.Brush("#DAD3FC"),null,new Point(236,76),5,5);
-            dc.DrawEllipse(V.Brush("#BCB1F2"),null,new Point(148,98),2,2);
+            var ink=new SolidColorBrush(accent);
+            dc.DrawEllipse(ink,null,new Point(236,76),5,5);
+            dc.DrawEllipse(ink,null,new Point(148,98),2,2);
             dc.Pop();
             dc.Pop(); dc.Pop();
         }
