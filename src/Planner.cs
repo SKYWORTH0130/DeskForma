@@ -113,10 +113,15 @@ namespace DeskForma
         {
             StackPanel body;var win=V.Dialog("专注设置",390,420,out body);
             var focus=State.Focus;
-            var mins=V.Input(focus.Minutes.ToString());
-            var rest=V.Input(focus.RestMinutes.ToString());
-            V.Field(body,"专注时长（分钟）",mins);
-            V.Field(body,"休息时长（分钟）",rest);
+            var mins=new NumberStep("专注分钟",1,180,focus.Minutes);
+            var rest=new NumberStep("休息分钟",1,60,focus.RestMinutes) {Margin=new Thickness(14,0,0,0)};
+            var presets=new WrapPanel {Margin=new Thickness(0,3,0,10)};
+            TimeFields.Preset(presets,"25 / 5 分钟",()=>{mins.Value=25;rest.Value=5;});
+            TimeFields.Preset(presets,"50 / 10 分钟",()=>{mins.Value=50;rest.Value=10;});
+            body.Children.Add(presets);
+            var lengths=new StackPanel {Orientation=Orientation.Horizontal};
+            lengths.Children.Add(mins);lengths.Children.Add(rest);
+            V.Field(body,"专注与休息时长",lengths);
             var tasks=V.Select("关联任务");
             tasks.Items.Add(new ComboBoxItem {Content="自由专注",Tag=""});
             foreach(var t in State.Tasks.Where(t=>!t.Done || t.Id==focus.TaskId)) tasks.Items.Add(new ComboBoxItem {Content=t.Text,Tag=t.Id});
@@ -126,9 +131,7 @@ namespace DeskForma
             var actions=V.Actions();body.Children.Add(actions);
             actions.Children.Add(V.FormButton("专注记录",FocusHistory,false));
             actions.Children.Add(V.FormButton("保存设置",() => {
-                int m,r;
-                if(!int.TryParse(mins.Text,out m) || !int.TryParse(rest.Text,out r) || m<1 || m>180 || r<1 || r>60)
-                {MessageBox.Show("专注时长可设为 1–180 分钟，休息可设为 1–60 分钟。","专注设置");return;}
+                int m=mins.Value,r=rest.Value;
                 string task=(string)((ComboBoxItem)tasks.SelectedItem).Tag;
                 if(m!=focus.Minutes || r!=focus.RestMinutes || task!=focus.TaskId)
                 {

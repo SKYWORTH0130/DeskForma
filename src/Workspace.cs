@@ -34,6 +34,7 @@ namespace DeskForma
         public ThemeId Theme;
         public AlarmState Alarm;
         public int Opacity = 96;
+        public double ExactOpacity = -1;
         public void Include(string target)
         {
             if(String.IsNullOrWhiteSpace(target) || Entries.Any(e=>String.Equals(e.Target,target,StringComparison.OrdinalIgnoreCase))) return;
@@ -59,10 +60,12 @@ namespace DeskForma
         public int Gap = 16;
         public bool FreePlacement;
         public ThemeId Theme = ThemeId.Night;
+        public double DockX = -1, DockY = -1;
         public List<Tile> Tiles = new List<Tile>();
         public Layout Copy(string name)
         {
             return new Layout { Name = name, Monitor = Monitor, Gap = Gap, FreePlacement = FreePlacement, Theme = Theme,
+                DockX = DockX, DockY = DockY,
                 Tiles = Tiles.Select(w => w.Copy()).ToList() };
         }
     }
@@ -115,7 +118,7 @@ namespace DeskForma
 
     public class Workspace
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public int Version = CurrentVersion, Active;
         public bool Muted;
         public bool AlwaysShowToolbar;
@@ -187,6 +190,8 @@ namespace DeskForma
                     throw new NotSupportedException("此数据版本需要更新的 DeskForma。");
                 if (state.Layouts.Count == 0 || state.Active < 0 || state.Active >= state.Layouts.Count)
                     throw new InvalidDataException("布局索引无效。");
+                if(state.Version<3)
+                    foreach(var tile in state.Alarms) tile.Alarm.MigrateAlarm();
                 state.Version = Workspace.CurrentVersion;
                 return state;
             }

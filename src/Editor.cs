@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
 namespace DeskForma
@@ -15,7 +16,7 @@ namespace DeskForma
         {
             return tiles.Where(t=>t.Tile!=active).Select(t=>Grid.Logical(t.Window)).ToArray();
         }
-        public void ShowGuides(SnapResult result)
+        public void ShowGuides(SnapResult result,DeskTheme theme=null)
         {
             if(!result.X.Matched && !result.Y.Matched)
             {
@@ -24,7 +25,7 @@ namespace DeskForma
             }
             if(guideOverlay==null)
             {
-                guides=new SnapGuides(Grid);
+                guides=new SnapGuides(Grid,theme ?? DeskTheme.For(State.Current.Theme));
                 guideOverlay=V.Surface("桌构 · 对齐参考线",true);
                 guideOverlay.Topmost=true;
                 guideOverlay.Content=guides;
@@ -43,9 +44,31 @@ namespace DeskForma
         {
             ClearGuides(); Changed();
         }
+        void BindDockDrag(Thumb handle)
+        {
+            Point pointer=new Point(), start=new Point();
+            handle.DragStarted+=delegate {
+                pointer=V.ScreenPointer(dock);start=new Point(dock.Left,dock.Top);
+            };
+            handle.DragDelta+=delegate {PlaceDockAt(start+(V.ScreenPointer(dock)-pointer));};
+            handle.DragCompleted+=(s,e)=>{
+                if(e.Canceled) {PositionDock();return;}
+                var area=Grid.Area;
+                var layout=State.Current;
+                layout.DockX=(dock.Left-area.Left)/Math.Max(1,area.Width-dock.Width);
+                layout.DockY=(dock.Top-area.Top)/Math.Max(1,area.Height-dock.Height);
+                Changed();
+            };
+        }
+        internal void PlaceDockAt(Point position)
+        {
+            var area=Grid.Area;
+            dock.Left=Math.Max(area.Left,Math.Min(area.Right-dock.Width,position.X));
+            dock.Top=Math.Max(area.Top,Math.Min(area.Bottom-dock.Height,position.Y));
+        }
         void AlignmentOptions()
         {
-            var menu=V.Menu();
+            var menu=V.Menu(DeskTheme.For(State.Current.Theme));
             var layout=State.Current;
             V.Item(menu,layout.FreePlacement ? "开启吸附" : "关闭吸附",()=>{layout.FreePlacement=!layout.FreePlacement;Changed();UpdateDock();});
             menu.Items.Add(new Separator());
@@ -67,7 +90,7 @@ namespace DeskForma
             Rect[] neighbors=null;
             bool moved=false;
             thumb.DragStarted += delegate {
-                origin=Pointer();
+                origin=V.ScreenPointer(Window);
                 start=studio.Grid.Logical(Window);
                 initial=new Rect(Tile.X,Tile.Y,Tile.Width,Tile.Height);
                 area=studio.Grid.Logical(studio.Grid.Area);
@@ -75,7 +98,7 @@ namespace DeskForma
                 moved=false;
             };
             thumb.DragDelta += delegate {
-                var delta=(Pointer()-origin)/studio.Grid.Scale;
+                var delta=(V.ScreenPointer(Window)-origin)/studio.Grid.Scale;
                 Rect desired=resize
                     ? new Rect(start.X,start.Y,Math.Max(216,Math.Min(640,start.Width+delta.X)),Math.Max(176,Math.Min(512,start.Height+delta.Y)))
                     : new Rect(start.Location+delta,start.Size);
@@ -90,7 +113,7 @@ namespace DeskForma
                     surface.Width=Tile.Width; surface.Height=Tile.Height;
                 }
                 Place();
-                studio.ShowGuides(result);
+                studio.ShowGuides(result,theme);
             };
             thumb.DragCompleted += (sender,e) => {
                 if(!moved) return;

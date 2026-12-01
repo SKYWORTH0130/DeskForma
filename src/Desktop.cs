@@ -143,6 +143,21 @@ namespace DeskForma
             w.Top = Math.Max(Area.Top, Math.Min(Area.Bottom - w.Height, OriginY + y * Scale));
         }
         public static double Snap(double n) { return Math.Round(n / 8) * 8; }
+        public Point Beside(Rect target,Size size)
+        {
+            const double gap=14;
+            var candidates=new[]{
+                new Point(target.Left,target.Bottom+gap),new Point(target.Left,target.Top-size.Height-gap),
+                new Point(target.Left-size.Width-gap,target.Top),new Point(target.Right+gap,target.Top)
+            };
+            return candidates.Select(p=>new Point(
+                Math.Max(Area.Left,Math.Min(p.X,Area.Right-size.Width)),
+                Math.Max(Area.Top,Math.Min(p.Y,Area.Bottom-size.Height))))
+                .OrderBy(p=>{
+                    var overlap=Rect.Intersect(target,new Rect(p,size));
+                    return overlap.IsEmpty ? 0 : overlap.Width*overlap.Height;
+                }).First();
+        }
         public Rect Logical(Rect screen)
         {
             return new Rect((screen.X-OriginX)/Scale,(screen.Y-OriginY)/Scale,screen.Width/Scale,screen.Height/Scale);

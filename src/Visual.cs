@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -16,6 +17,7 @@ namespace DeskForma
         public const string Panel = "#202235", Accent = "#5142A9", Line = "#DAD9EC", Quiet = "#EAE8F7", Wash = "#18A399FF";
         public static readonly FontFamily UI = new FontFamily("Segoe UI, Microsoft YaHei UI");
         public static readonly FontFamily Display = new FontFamily("Segoe UI Light, Microsoft YaHei UI");
+        public static readonly FontFamily TimerDigits = new FontFamily("Cascadia Mono, Consolas");
         static readonly Dictionary<string,SolidColorBrush> palette = new Dictionary<string,SolidColorBrush>();
         static ControlTemplate buttonTemplate;
         public static SolidColorBrush Brush(string color)
@@ -62,26 +64,59 @@ namespace DeskForma
             label.SetBinding(FrameworkElement.HorizontalAlignmentProperty,new System.Windows.Data.Binding("HorizontalContentAlignment") {
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            frame.AppendChild(label);
+            var layers=new FrameworkElementFactory(typeof(Grid));
+            var highlight=new FrameworkElementFactory(typeof(Border),"Highlight");
+            highlight.SetValue(Border.CornerRadiusProperty,new CornerRadius(9));
+            highlight.SetValue(UIElement.OpacityProperty,0.0);
+            highlight.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Tag") {
+                RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            layers.AppendChild(highlight);layers.AppendChild(label);frame.AppendChild(layers);
             var template = new ControlTemplate(typeof(Button)) { VisualTree = frame };
             var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#496F62B9")));
+            hover.Setters.Add(new Setter(UIElement.OpacityProperty,1.0,"Highlight"));
             template.Triggers.Add(hover);
             var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
             pressed.Setters.Add(new Setter(UIElement.OpacityProperty,.75)); template.Triggers.Add(pressed);
             buttonTemplate = template;
             return template;
         }
-        public static Button Button(object content, Action click, string hint, string fill = "#00000000")
+        public static Button Button(object content, Action click, string hint, string fill = "#00000000",string hover = "#33878A9D")
         {
             var button = new Button { Content = content, Background = Brush(fill), Template = ButtonTemplate(), Cursor = Cursors.Hand,
-                ToolTip = hint, FontFamily = UI, MinHeight = 26, HorizontalContentAlignment=HorizontalAlignment.Center };
+                ToolTip = hint, FontFamily = UI, MinHeight = 26, HorizontalContentAlignment=HorizontalAlignment.Center,Tag=Brush(hover) };
             System.Windows.Automation.AutomationProperties.SetName(button, hint);
             button.Click += delegate { click(); }; return button;
         }
         public static Button ActionIcon(string symbol, string hint, string ink, Action click)
         {
             return Button(Icon(symbol, 14, ink), click, hint);
+        }
+        public static Point ScreenPointer(Window window)
+        {
+            var position=System.Windows.Forms.Cursor.Position;
+            return PresentationSource.FromVisual(window).CompositionTarget.TransformFromDevice.Transform(new Point(position.X,position.Y));
+        }
+        public static Thumb Handle(string label,DeskTheme theme,double width,double height,Cursor cursor,bool corner=false)
+        {
+            var frame=new FrameworkElementFactory(typeof(Border));
+            frame.SetValue(Border.CornerRadiusProperty,new CornerRadius(6));
+            frame.SetValue(Border.BackgroundProperty,Brush("#00000000"));
+            var glyph=new FrameworkElementFactory(typeof(Path));
+            glyph.SetValue(Path.DataProperty,Geometry.Parse(corner ? "M 1,8 L 8,1 M 5,8 L 8,5" : "M 0,0 L 11,0 M 0,4 L 11,4"));
+            glyph.SetValue(Path.StrokeProperty,Brush(theme.Accent));
+            glyph.SetValue(Path.StrokeThicknessProperty,1.5);
+            glyph.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
+            glyph.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+            frame.AppendChild(glyph);
+            var template=new ControlTemplate(typeof(Thumb)) {VisualTree=frame};
+            var hover=new Trigger {Property=UIElement.IsMouseOverProperty,Value=true};
+            hover.Setters.Add(new Setter(Control.BackgroundProperty,Brush(theme.Tint)));
+            frame.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background") {
+                RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            template.Triggers.Add(hover);
+            var handle=new Thumb {Width=width,Height=height,Template=template,Background=Brush("#00000000"),Cursor=cursor,ToolTip=label};
+            System.Windows.Automation.AutomationProperties.SetName(handle,label);
+            return handle;
         }
         public static void DockTop(DockPanel dock, UIElement child)
         {
@@ -91,10 +126,10 @@ namespace DeskForma
         {
             DockPanel.SetDock(child, Dock.Bottom); dock.Children.Add(child);
         }
-        public static DockPanel Header(string title, string symbol, string ink, UIElement action)
+        public static DockPanel Header(string title, string symbol, string ink, UIElement action,DeskTheme theme=null)
         {
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Height = 25 };
-            var chip = Box(Icon(symbol, 13, ink),Wash,7,5);
+            var chip = Box(Icon(symbol, 13,theme==null ? ink : theme.Accent),theme==null ? Wash : theme.Tint,7,5);
             chip.Width=24; chip.Height=24; chip.Margin=new Thickness(0,0,8,0); head.Children.Add(chip);
             if (action != null) { DockPanel.SetDock(action, Dock.Right); head.Children.Add(action); }
             var name = Text(title, 14, ink); name.FontWeight = FontWeights.SemiBold; head.Children.Add(name);
@@ -105,15 +140,17 @@ namespace DeskForma
             return (T)XamlReader.Parse(markup.Replace("<ControlTemplate ","<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' "));
         }
         static ControlTemplate popover, menuRow, input, select, slider;
-        public static ContextMenu Menu()
+        public static ContextMenu Menu(DeskTheme theme=null)
         {
             if(popover==null) popover=Template<ControlTemplate>(@"<ControlTemplate TargetType='ContextMenu'>
-                <Border Margin='3,3,5,6' Padding='6' CornerRadius='14' Background='#F8F7FF' BorderBrush='#DAD9EC' BorderThickness='1'>
+                <Border Margin='3,3,5,6' Padding='6' CornerRadius='14' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1'>
                     <Border.Effect><DropShadowEffect Color='#212238' BlurRadius='12' ShadowDepth='2' Opacity='.22'/></Border.Effect>
                     <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><ItemsPresenter/></ScrollViewer>
                 </Border></ControlTemplate>");
             return new ContextMenu {FontFamily=UI,FontSize=13,Template=popover,MinWidth=180,
-                MaxHeight=420,HasDropShadow=false,OverridesDefaultStyle=true};
+                MaxHeight=520,HasDropShadow=false,OverridesDefaultStyle=true, Background=Brush(theme==null ? "#F8F7FF" : theme.Dock),
+                BorderBrush=Brush(theme==null ? Line : theme.Border),Foreground=Brush(theme==null ? Ink : theme.Ink),
+                Tag=Brush(theme==null ? "#EAE6FE" : theme.Tint) };
         }
         public static void Item(ContextMenu menu, string name, Action click)
         {
@@ -121,10 +158,10 @@ namespace DeskForma
                 <Border x:Name='Row' CornerRadius='8' Padding='12,7' Background='Transparent'>
                     <ContentPresenter ContentSource='Header' RecognizesAccessKey='True'/>
                 </Border><ControlTemplate.Triggers>
-                    <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Row' Property='Background' Value='#EAE6FE'/></Trigger>
+                    <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='Row' Property='Background' Value='{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}'/></Trigger>
                     <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.48'/></Trigger>
                 </ControlTemplate.Triggers></ControlTemplate>");
-            var item = new MenuItem { Header = name, Foreground=Brush(Ink), Template=menuRow };
+            var item = new MenuItem { Header = name, Foreground=menu.Foreground, Template=menuRow,Tag=menu.Tag };
             item.Click += delegate { click(); }; menu.Items.Add(item);
         }
         public static void Pop(ContextMenu menu)
@@ -222,7 +259,7 @@ namespace DeskForma
             System.Windows.Automation.AutomationProperties.SetName(control,label);
             return control;
         }
-        public static Slider Slider(double minimum,double maximum,double value,string name)
+        public static Slider Slider(double minimum,double maximum,double value,string name,bool continuous=false)
         {
             if(slider==null) slider=Template<ControlTemplate>(@"<ControlTemplate TargetType='Slider'>
                 <Grid Background='Transparent' Height='24'>
@@ -240,7 +277,8 @@ namespace DeskForma
                     </Track>
                 </Grid></ControlTemplate>");
             var control=new Slider { Minimum=minimum, Maximum=maximum, Value=value, Template=slider,
-                TickFrequency=1, IsSnapToTickEnabled=true, IsMoveToPointEnabled=true, VerticalAlignment=VerticalAlignment.Center };
+                TickFrequency=1, IsSnapToTickEnabled=!continuous, IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,
+                SmallChange=1, LargeChange=5 };
             System.Windows.Automation.AutomationProperties.SetName(control,name);
             return control;
         }

@@ -107,8 +107,9 @@ namespace DeskForma
     sealed class SnapGuides : FrameworkElement
     {
         readonly Placement placement;
+        readonly DeskTheme theme;
         SnapResult result;
-        public SnapGuides(Placement placement) { this.placement=placement; IsHitTestVisible=false; }
+        public SnapGuides(Placement placement,DeskTheme theme) { this.placement=placement; this.theme=theme; IsHitTestVisible=false; }
         public void Update(SnapResult value) { result=value; InvalidateVisual(); }
         Point At(double x,double y)
         { return new Point(placement.OriginX-placement.Area.Left+x*placement.Scale,placement.OriginY-placement.Area.Top+y*placement.Scale); }
@@ -132,7 +133,7 @@ namespace DeskForma
             var a=horizontal ? new Point(point.X,0) : new Point(0,point.Y);
             var b=horizontal ? new Point(point.X,ActualHeight) : new Point(ActualWidth,point.Y);
             context.DrawLine(new Pen(V.Brush("#99232642"),3),a,b);
-            context.DrawLine(new Pen(V.Brush(V.Mint),1),a,b);
+            context.DrawLine(new Pen(V.Brush(theme.Accent),1),a,b);
         }
         void DrawGap(DrawingContext context,bool horizontal,Rect other,double gap)
         {
@@ -146,14 +147,14 @@ namespace DeskForma
             Point p=horizontal ? At(a1,center) : At(center,a1);
             Point q=horizontal ? At(a2,center) : At(center,a2);
             context.DrawLine(new Pen(V.Brush("#BB232642"),3),p,q);
-            context.DrawLine(new Pen(V.Brush(V.Mint),1),p,q);
-            context.DrawEllipse(V.Brush(V.Mint),null,p,2.5,2.5);
-            context.DrawEllipse(V.Brush(V.Mint),null,q,2.5,2.5);
+            context.DrawLine(new Pen(V.Brush(theme.Accent),1),p,q);
+            context.DrawEllipse(V.Brush(theme.Accent),null,p,2.5,2.5);
+            context.DrawEllipse(V.Brush(theme.Accent),null,q,2.5,2.5);
             var label=new FormattedText(gap.ToString("0.#"),System.Globalization.CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight,new Typeface(V.UI,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),11,V.Brush(V.Paper),
+                FlowDirection.LeftToRight,new Typeface(V.UI,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),11,V.Brush(theme.OnAccent),
                 VisualTreeHelper.GetDpi(this).PixelsPerDip);
             var location=new Point((p.X+q.X-label.Width)/2+(horizontal ? 0 : 7),(p.Y+q.Y-label.Height)/2-(horizontal ? 13 : 0));
-            context.DrawRoundedRectangle(V.Brush("#F3212334"),null,new Rect(location.X-4,location.Y-2,label.Width+8,label.Height+4),4,4);
+            context.DrawRoundedRectangle(V.Brush(theme.Accent),null,new Rect(location.X-4,location.Y-2,label.Width+8,label.Height+4),4,4);
             context.DrawText(label,location);
         }
     }

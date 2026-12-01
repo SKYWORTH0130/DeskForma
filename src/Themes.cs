@@ -16,7 +16,11 @@ namespace DeskForma
             Id=id; Name=name; Card=card; Dock=dock; Ink=ink; Muted=muted; Accent=accent;
             OnAccent=onAccent; Border=border; Tint=tint; Opacity=opacity;
         }
-        public int CardOpacity(Tile tile) { return tile.Opacity==96 && !tile.CustomOpacity ? Opacity : tile.Opacity; }
+        public double CardOpacity(Tile tile)
+        {
+            if(tile.Opacity==96 && !tile.CustomOpacity) return Opacity;
+            return tile.ExactOpacity>=0 ? tile.ExactOpacity : tile.Opacity;
+        }
 
         public static readonly DeskTheme[] All =
         {

@@ -74,7 +74,7 @@ namespace DeskForma
             Check(old.Tasks.Single().Text=="准备提案" && recovered.Notice.Length>0,"Corrupt primary recovers previous snapshot");
             recovered.Save(old);Check(Directory.GetFiles(folder,"*.damaged-*").Length==1 && File.Exists(Path.Combine(folder,"workspace.xml.bak")),"Recovery retains corrupt original and healthy backup");
             var path=Path.Combine(folder,"workspace.xml");
-            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>2</Version>","<Version>3</Version>"));
+            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>3</Version>","<Version>4</Version>"));
             bool newer=false;try{store.Load();}catch(NotSupportedException){newer=true;}
             Check(newer,"Newer data version is protected");
             Check(Launcher.Web("https://example.com") && !Launcher.Web("javascript:alert(1)"),"Web entries accept HTTP(S)");
@@ -103,32 +103,45 @@ namespace DeskForma
             var alarm=alarmTile.Alarm;
             alarm.ToggleTimer(utc);alarm.ToggleTimer(utc.AddSeconds(120));
             Check(alarm.Remaining(utc.AddDays(2))==180,"Paused timer remains paused across sleep");
-            alarm.AlarmMinute=8*60;
-            alarm.Arm(utc,TimeZoneInfo.Utc);
-            Check(alarm.AlarmEndUtc==utc.Date.AddHours(8),"One-time alarm schedules the next local HH:mm");
-            Check(alarm.FinishAlarm(utc.Date.AddHours(8),TimeZoneInfo.Utc) && !alarm.FinishAlarm(utc.Date.AddHours(9),TimeZoneInfo.Utc),"One-time alarm is consumed only once");
-            alarm.Daily=true;alarm.Arm(utc,TimeZoneInfo.Utc);
-            Check(alarm.FinishAlarm(utc.AddDays(2),TimeZoneInfo.Utc) && alarm.AlarmEndUtc==utc.Date.AddDays(2).AddHours(8),
+            var first=new AlarmEntry {Minute=8*60,Note="晨间整理"};
+            var second=new AlarmEntry {Minute=8*60+5,Note="喝水"};
+            alarm.Entries.Add(first);alarm.Entries.Add(second);
+            first.Arm(utc,TimeZoneInfo.Utc);second.Arm(utc,TimeZoneInfo.Utc);
+            Check(first.EndUtc==utc.Date.AddHours(8),"One-time alarm schedules the next local HH:mm");
+            Check(first.Finish(utc.Date.AddHours(8),TimeZoneInfo.Utc) && !first.Finish(utc.Date.AddHours(9),TimeZoneInfo.Utc) &&
+                second.Enabled,"One-time alarm is consumed independently of other alarms");
+            first.Daily=true;first.Arm(utc,TimeZoneInfo.Utc);
+            Check(first.Finish(utc.AddDays(2),TimeZoneInfo.Utc) && first.EndUtc==utc.Date.AddDays(2).AddHours(8),
                 "Daily alarm advances to the next local occurrence after missed days");
             alarm.ToggleTimer(utc);
             File.Delete(path);
-            s.Current.Theme=ThemeId.Moss;s.AlwaysShowToolbar=true;
+            s.Current.Theme=ThemeId.Moss;s.AlwaysShowToolbar=true;s.Current.DockX=.36;s.Current.DockY=.5;
+            var precise=s.Current.Tiles[1];precise.CustomOpacity=true;precise.Opacity=38;precise.ExactOpacity=38.42;
             store.Save(s);
             var again=store.Load();
             var pending=again.Alarms.Single().Alarm;
             Check(pending.Remaining(utc.AddMinutes(2))==60 && pending.FinishTimer(utc.AddMinutes(3)) && !pending.FinishTimer(utc.AddMinutes(4)),
                 "An inactive-layout countdown survives restart and finishes once");
-            Check(alarmTile.Copy().Alarm.AlarmEndUtc==DateTime.MinValue && alarmTile.Copy().Alarm.TimerEndUtc==DateTime.MinValue,
+            Check(pending.Entries.Count==2 && pending.Entries[1].Note=="喝水" && pending.Entries.All(entry=>entry.Enabled),
+                "Multiple active alarms and labels survive restart");
+            var duplicate=alarmTile.Copy().Alarm;
+            Check(duplicate.Entries.Count==2 && duplicate.Entries.All(entry=>!entry.Enabled) && duplicate.TimerEndUtc==DateTime.MinValue,
                 "Duplicating an alarm card copies settings without copying active alarms");
             var legacy=s.Current.Tiles[0]; legacy.Alternate=true;
             Check(again.Current.Theme==ThemeId.Moss && again.AlwaysShowToolbar && DeskTheme.For(s.Current,legacy).Id==ThemeId.Fog &&
                 DeskTheme.For(s.Current,s.Current.Tiles[1]).Id==ThemeId.Moss,"Themes and toolbar preferences persist; legacy light cards keep their appearance");
             Check(DeskTheme.For(ThemeId.Glass).CardOpacity(legacy)==68,"Glass palette uses its own opacity by default");
+            Check(again.Current.DockX==.36 && again.Current.DockY==.5 && again.Current.Copy("工具栏").DockX==.36 &&
+                DeskTheme.For(again.Current.Theme).CardOpacity(again.Current.Tiles[1])==38.42,"Dock position and fractional opacity survive restart");
             File.WriteAllText(path,"<Workspace><Version>1</Version><Layouts><Layout><Name>旧版</Name><Tiles><Tile><Kind>Clock</Kind><Alternate>true</Alternate></Tile></Tiles></Layout></Layouts></Workspace>");
             var migrated=store.Load();
             Check(migrated.Version==Workspace.CurrentVersion && migrated.Current.Name=="旧版" &&
                 DeskTheme.For(migrated.Current,migrated.Current.Tiles.Single()).Id==ThemeId.Fog && !migrated.AlwaysShowToolbar,
                 "Version-one layout migrates with light cards and the new toolbar default");
+            File.WriteAllText(path,"<Workspace><Version>2</Version><Layouts><Layout><Tiles><Tile><Kind>Alarm</Kind><Alarm><DurationSeconds>90</DurationSeconds><AlarmMinute>525</AlarmMinute><Daily>true</Daily><AlarmEndUtc>2026-01-02T08:45:00Z</AlarmEndUtc></Alarm></Tile></Tiles></Layout></Layouts></Workspace>");
+            var upgraded=store.Load().Alarms.Single().Alarm;
+            Check(upgraded.DurationSeconds==90 && upgraded.Entries.Single().Minute==525 && upgraded.Entries[0].Daily &&
+                upgraded.Entries[0].Enabled,"Version-two single alarm carries its schedule into the new list");
         }
         static void Desktop(string folder)
         {
@@ -140,6 +153,12 @@ namespace DeskForma
             studio.ToggleDock();Pump(120);
             var dock=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("桌面工具栏"));
             Check(dock.IsVisible,"Temporary toolbar can be shown without entering edit mode");
+            var grip=Find<System.Windows.Controls.Primitives.Thumb>(dock).Single(t=>Equals(t.ToolTip,"拖动工具栏"));
+            var position=new Point(studio.Grid.Area.Left+44,studio.Grid.Area.Top+120);
+            studio.PlaceDockAt(position);
+            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(0,0,false)
+                {RoutedEvent=System.Windows.Controls.Primitives.Thumb.DragCompletedEvent});
+            Check(dock.Left==position.X && dock.Top==position.Y && state.Current.DockY>0,"Toolbar handle stores the moved toolbar position");
             studio.ToggleDock();Pump(80);
             Check(!dock.IsVisible && windows.All(w=>w.IsVisible),"Collapsing the toolbar leaves widgets visible");
             var zorder=new System.Collections.Generic.List<IntPtr>();
@@ -149,6 +168,10 @@ namespace DeskForma
             Check(handles.All(h=>(GetWindowLong(h,-20)&0x40080)==0x80),"Widget and toolbar HWNDs use native Alt+Tab exclusion");
             Check(shell>=0 && handles.All(h=>zorder.IndexOf(h)>=0 && zorder.IndexOf(h)<shell && (GetWindowLong(h,-20)&8)==0),"Native windows sit above Explorer's icon host outside the topmost band");
             Check(windows.All(w=>w.Left>=studio.Grid.Area.Left-1 && w.Top>=studio.Grid.Area.Top-1 && w.Left+w.Width<=studio.Grid.Area.Right+1 && w.Top+w.Height<=studio.Grid.Area.Bottom+1),"All surfaces inside monitor work area");
+            var tray=studio.BuildTrayMenu();
+            Check(tray.Template!=null && tray.Background==V.Brush(DeskTheme.For(state.Current.Theme).Dock) &&
+                tray.Items.OfType<MenuItem>().Any(i=>i.Header.ToString().StartsWith("编辑桌面")),"Tray uses the styled command menu");
+            V.Pop(tray);Pump(120);Check(tray.IsOpen && tray.ActualHeight>100,"Tray menu shows its styled rows");tray.IsOpen=false;
             var menu=V.Menu();bool invoked=false;
             V.Item(menu,"组件设置…",()=>invoked=true);menu.Items.Add(new Separator());
             var item=(MenuItem)menu.Items[0];
@@ -179,11 +202,24 @@ namespace DeskForma
             state.Focus.EndUtc=DateTime.UtcNow.AddSeconds(-1);studio.Pulse();
             Check(state.Sessions.Count==1 && state.Focus.Rest,"Focus completion during UI lifecycle");
             state.Focus.Rest=false;state.Focus.Reset();studio.Refresh(Kind.Focus);
+            Pump(100);
+            TestFocusSettings(app,focusWindow,state.Focus);
             studio.SetEditing(true);Pump(150);
             Check(app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("桌面工具栏")).IsVisible,"Entering edit mode restores the toolbar");
-            Check(app.Windows.Cast<Window>().Count(w=>Find<System.Windows.Controls.Primitives.Thumb>(w).Any())==6,"Edit handles appear on every widget");
-            var setting=Find<Button>(app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("时钟"))).Single(b=>Equals(b.ToolTip,"组件设置"));
-            PresentDialog(app,"组件设置",()=>setting.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),"settings-dialog.png");
+            Check(app.Windows.Cast<Window>().Where(w=>w.Title.StartsWith("桌构 · ")).Count(w=>Find<System.Windows.Controls.Primitives.Thumb>(w).Any())==6,
+                "Edit handles appear on every widget independently of the dock");
+            studio.ApplyTheme(ThemeId.Sand);Pump(100);
+            var clock=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("时钟"));
+            Check(Find<Border>(clock).Any(b=>b.BorderBrush==V.Brush(DeskTheme.For(ThemeId.Sand).Accent)) &&
+                !Find<TextBlock>(clock).Any(t=>t.Text=="拖动移动"),"Edit outline follows the live theme with no text over the card");
+            Preview(app,studio,"editor-preview.png");
+            var setting=Find<Button>(clock).Single(b=>Equals(b.ToolTip,"组件设置"));
+            PresentDialog(app,"组件设置",()=>setting.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),"settings-dialog.png",dialog=>{
+                Find<CheckBox>(dialog).First(c=>Equals(c.Content,"使用主题的不透明度")).IsChecked=false;
+                Find<Slider>(dialog).Single(s=>s.Maximum==100).Value=37.25;
+                Check(Find<Border>(clock).Any(b=>Math.Abs(b.Opacity-.3725)<.000001),"Fractional opacity previews on the desktop before saving");
+            });
+            Check(!Find<Border>(clock).Any(b=>Math.Abs(b.Opacity-.3725)<.000001),"Closing settings restores the pre-preview look");
             var snap=Snapping.Move(new Rect(276,4,264,208),new Rect(-20,-50,1000,700),new[]{new Rect(0,0,264,208)},16,false,true);
             studio.ShowGuides(snap);Pump(100);
             var overlay=app.Windows.Cast<Window>().Single(w=>w.Title.EndsWith("对齐参考线"));
@@ -212,29 +248,77 @@ namespace DeskForma
             studio.Quit();Pump(10);
             Check(new StateStore(folder).Load().Tasks.Count==2,"Exit flushes latest data");
         }
+        static void TestFocusSettings(Application app,Window widget,FocusState focus)
+        {
+            var open=Find<Button>(widget).Single(b=>Equals(b.ToolTip,"计时设置与任务关联"));
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(180)};
+            timer.Tick+=delegate {
+                timer.Stop();
+                var dialog=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith("专注设置"));
+                if(dialog==null) return;
+                try
+                {
+                    Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"50 / 10 分钟")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var controls=Find<NumberStep>(dialog).ToArray();
+                    controls[0].Value++;
+                    Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"保存设置")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                finally {if(dialog.IsVisible) dialog.Close();}
+            };
+            timer.Start();
+            try {open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
+            Check(focus.Minutes==51 && focus.RestMinutes==10,"Focus preset and numeric steppers update durations");
+        }
         static void TestAlarmSettings(Application app,Window widget,AlarmState alarm)
         {
             var open=Find<Button>(widget).Single(b=>Equals(b.ToolTip,"配置计时器和闹钟"));
             var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(210)};
             var tomorrow=DateTime.Now.AddMinutes(20);
+            Exception trouble=null;
             timer.Tick+=delegate {
                 timer.Stop();
                 var dialog=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith("计时与闹钟设置"));
                 if(dialog==null) return;
                 try
                 {
-                    var fields=Find<TextBox>(dialog).ToArray();
-                    fields[0].Text="00:02:30";
-                    fields[1].Text=tomorrow.ToString("HH:mm");
-                    foreach(var check in Find<CheckBox>(dialog)) check.IsChecked=true;
-                    Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"保存")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Find<TimeFields>(dialog).Single().TotalSeconds=150;
+                    Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"应用倒计时时长")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AddAlarmThroughEditor(app,dialog,(tomorrow.Hour*60+tomorrow.Minute)*60,"喝水",true);
+                    AddAlarmThroughEditor(app,dialog,(tomorrow.Hour*60+tomorrow.Minute)*60+60,"走动一下",false);
+                    Pump(100);RecordWindow(dialog,"alarm-settings.png");
                 }
+                catch(Exception ex) {trouble=ex;}
                 finally {if(dialog.IsVisible) dialog.Close();}
             };
             timer.Start();
             try {open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
-            Check(alarm.DurationSeconds==150 && alarm.Daily && alarm.AlarmEndUtc>DateTime.UtcNow,
-                "Alarm settings dialog saves a duration and enables the daily alarm");
+            if(trouble!=null) throw trouble;
+            Check(alarm.DurationSeconds==150 && alarm.Entries.Count==2 && alarm.Entries[0].Daily && !alarm.Entries[1].Daily &&
+                alarm.Entries[0].Note=="喝水" && alarm.Entries.All(entry=>entry.EndUtc>DateTime.UtcNow),
+                "Time steppers save a duration and two independent named alarms");
+        }
+        static void AddAlarmThroughEditor(Application app,Window manager,int seconds,string note,bool daily)
+        {
+            Exception trouble=null;
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(145)};
+            timer.Tick+=delegate {
+                timer.Stop();
+                var editor=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Title.StartsWith("添加闹钟"));
+                if(editor==null) return;
+                try
+                {
+                    Find<TimeFields>(editor).Single().TotalSeconds=seconds%(24*3600);
+                    Find<TextBox>(editor).Last().Text=note;
+                    Find<CheckBox>(editor).Single().IsChecked=daily;
+                    Find<Button>(editor).Single(b=>Equals(b.ToolTip,"添加并开启")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                catch(Exception ex) {trouble=ex;}
+                finally {if(editor.IsVisible) editor.Close();}
+            };
+            timer.Start();
+            try {Find<Button>(manager).Single(b=>Equals(b.ToolTip,"＋ 添加闹钟")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+            finally {timer.Stop();}
+            if(trouble!=null) throw trouble;
         }
         static void TestAmbient(Application app,Studio studio)
         {
@@ -266,7 +350,7 @@ namespace DeskForma
             var bmp=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
             bmp.Render(content);WritePreview(bmp,file);
         }
-        static void PresentDialog(Application app,string title,Action open,string file)
+        static void PresentDialog(Application app,string title,Action open,string file,Action<Window> inspect=null)
         {
             Exception trouble=null;
             var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(250)};
@@ -290,6 +374,7 @@ namespace DeskForma
                         Check(popup.IsOpen && ((FrameworkElement)popup.Child).ActualWidth>=selector.ActualWidth-1,"Settings dropdown opens at the full field width");
                         selector.IsDropDownOpen=false;
                     }
+                    if(inspect!=null) inspect(dialog);
                 }
                 catch(Exception ex) {trouble=ex;}
                 finally {dialog.Close();}
@@ -322,7 +407,8 @@ namespace DeskForma
                 {
                     var content=(FrameworkElement)w.Content;
                     var tile=studio.State.Current.Tiles.FirstOrDefault(t=>"桌构 · "+t.Title==w.Title);
-                    var dst=tile==null ? new Rect(408,12,440,46) : new Rect(24+tile.X,80+tile.Y,tile.Width,tile.Height);
+                    double dockWidth=studio.Editing ? 560 : 440;
+                    var dst=tile==null ? new Rect(848-dockWidth,12,dockWidth,46) : new Rect(24+tile.X,80+tile.Y,tile.Width,tile.Height);
                     dc.DrawRectangle(new VisualBrush(content){Stretch=Stretch.Fill},null,dst);
                 }
             }

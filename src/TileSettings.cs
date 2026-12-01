@@ -11,16 +11,23 @@ namespace DeskForma
         {
             StackPanel panel;
             var dialog=V.Dialog("组件设置",440,565,out panel);
-            var preview=new DockPanel {Margin=new Thickness(0,0,0,13),Height=62};
-            V.DockTop(preview,V.Header(Tile.Title,Catalog.Symbol(Tile.Kind),V.Paper,null));
-            var detail=V.Text("外观预览",12,"#C7C3E1");preview.Children.Add(detail);
-            var swatch=new Grid {Background=V.Brush("#DCD9F0")};
+            var position=studio.Grid.Beside(new Rect(Window.Left,Window.Top,Window.Width,Window.Height),new Size(dialog.Width,dialog.Height));
+            dialog.WindowStartupLocation=WindowStartupLocation.Manual;dialog.Left=position.X;dialog.Top=position.Y;
+            var swatch=new Grid {Height=76};
             var sample=V.Box(null,V.Panel,12,0);
+            sample.Margin=new Thickness(8);sample.BorderThickness=new Thickness(1);
             swatch.Children.Add(sample);
-            preview.Margin=new Thickness(10,2,10,13);swatch.Children.Add(preview);
-            var frame=V.Box(swatch,"#DCD9F0",12,0);
+            var title=V.Text("",15,V.Paper);title.FontWeight=FontWeights.SemiBold;
+            var detail=V.Text("",12,V.Paper);
+            var text=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
+            text.Children.Add(title);text.Children.Add(detail);
+            var row=new DockPanel {Margin=new Thickness(20,0,20,0)};
+            var icon=V.Box(null,V.Wash,8,7);
+            icon.Width=34;icon.Height=34;icon.Margin=new Thickness(0,0,11,0);
+            row.Children.Add(icon);row.Children.Add(text);swatch.Children.Add(row);
+            var frame=V.Box(swatch,"#E6E6F2",12,0);
             frame.SizeChanged+=(s,e)=>frame.Clip=new RectangleGeometry(new Rect(0,0,frame.ActualWidth,frame.ActualHeight),12,12);
-            panel.Children.Add(frame);
+            V.Field(panel,"外观预览",frame);
 
             var name=V.Input(Tile.Title);
             V.Field(panel,"组件名称",name);
@@ -34,9 +41,9 @@ namespace DeskForma
 
             var level=new DockPanel();
             var percentage=V.Text("",13,V.Accent);
-            percentage.MinWidth=48;percentage.TextAlignment=TextAlignment.Right;
+            percentage.MinWidth=56;percentage.TextAlignment=TextAlignment.Right;
             DockPanel.SetDock(percentage,Dock.Right);level.Children.Add(percentage);
-            var opacity=V.Slider(25,100,Math.Max(25,Math.Min(100,DeskTheme.For(layout,Tile).CardOpacity(Tile))),"背景不透明度");
+            var opacity=V.Slider(0,100,Math.Max(0,Math.Min(100,DeskTheme.For(layout,Tile).CardOpacity(Tile))),"背景不透明度",true);
             level.Children.Add(opacity);
             V.Field(panel,"背景不透明度",level);
             var follow=new CheckBox {Content="使用主题的不透明度",Foreground=V.Brush(V.Ink),
@@ -47,18 +54,26 @@ namespace DeskForma
                 IsChecked=Tile.Locked,Margin=new Thickness(0,10,0,0)};
             panel.Children.Add(locked);
 
+            DeskTheme previous=null;
             Action update=()=>{
                 var selected=DeskTheme.For(themes.SelectedIndex<=0 ? layout.Theme : (ThemeId)themes.SelectedIndex);
-                sample.Background=V.Brush(selected.Card);
-                int amount=follow.IsChecked==true ? selected.Opacity : (int)opacity.Value;
+                double amount=follow.IsChecked==true ? selected.Opacity : opacity.Value;
                 opacity.IsEnabled=follow.IsChecked!=true;
                 if(follow.IsChecked==true && opacity.Value!=amount) opacity.Value=amount;
-                detail.Foreground=V.Brush(selected.Muted);
-                preview.Children.RemoveAt(0);
-                var header=V.Header(String.IsNullOrWhiteSpace(name.Text) ? Tile.Title : name.Text,Catalog.Symbol(Tile.Kind),selected.Ink,null);
-                DockPanel.SetDock(header,Dock.Top);preview.Children.Insert(0,header);
+                if(previous!=selected)
+                {
+                    bool light=selected.Id==ThemeId.Fog || selected.Id==ThemeId.Sand;
+                    frame.Background=new LinearGradientBrush(V.Brush(light ? "#E0DCCF" : "#374250").Color,
+                        V.Brush(light ? "#F9F9FE" : "#56566D").Color,22);
+                    sample.Background=V.Brush(selected.Card);sample.BorderBrush=V.Brush(selected.Border);
+                    title.Foreground=V.Brush(selected.Ink);detail.Foreground=V.Brush(selected.Muted);
+                    icon.Background=V.Brush(selected.Tint);icon.Child=V.Icon(Catalog.Symbol(Tile.Kind),17,selected.Accent);
+                    detail.Text=selected.Name;previous=selected;
+                }
+                title.Text=String.IsNullOrWhiteSpace(name.Text) ? Tile.Title : name.Text.Trim();
                 sample.Opacity=amount/100.0;
-                percentage.Text=amount+"%";
+                percentage.Text=amount.ToString("0.#")+"%";
+                PreviewAppearance(selected,amount);
             };
             name.TextChanged+=delegate {update();};
             themes.SelectionChanged+=delegate {update();};
@@ -72,12 +87,17 @@ namespace DeskForma
             var save=V.FormButton("保存",()=>{
                 if(String.IsNullOrWhiteSpace(name.Text)) {name.Focus();return;}
                 Tile.Title=name.Text.Trim();Tile.Alternate=false;Tile.Theme=(ThemeId)themes.SelectedIndex;
-                Tile.CustomOpacity=follow.IsChecked!=true;Tile.Opacity=Tile.CustomOpacity ? (int)opacity.Value : 96;
+                Tile.CustomOpacity=follow.IsChecked!=true;
+                Tile.ExactOpacity=Tile.CustomOpacity ? opacity.Value : -1;
+                Tile.Opacity=Tile.CustomOpacity ? (int)Math.Round(opacity.Value) : 96;
                 Tile.Locked=locked.IsChecked==true;Window.Title="桌构 · "+Tile.Title;
-                studio.Changed();Draw();dialog.DialogResult=true;
+                studio.Changed();dialog.DialogResult=true;
             },true);
             save.IsDefault=true;actions.Children.Add(save);
-            dialog.ShowDialog();
+            bool saved;
+            try {saved=dialog.ShowDialog()==true;}
+            finally {ClearAppearancePreview();}
+            if(saved) Draw();
         }
     }
 }
