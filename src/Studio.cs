@@ -384,6 +384,7 @@ namespace DeskForma
         void Dispose()
         {
             quitting=true; save.Stop(); tick.Stop();
+            Weather.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= PreferencesChanged; SystemEvents.PowerModeChanged -= PowerChanged;
             if (desktop != null) desktop.Dispose();
             if (tray != null) { tray.Visible=false; tray.Dispose(); }

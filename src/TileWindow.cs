@@ -93,6 +93,7 @@ namespace DeskForma
         {
             var m=V.Menu(theme);
             V.Item(m,"组件设置…",Settings);
+            if(Tile.Kind==Kind.Clock) V.Item(m,"天气设置…",ClockWeatherSettings);
             if(Tile.Kind==Kind.Folder) V.Item(m,"展开文件夹…",ManageFolder);
             V.Item(m,Tile.Locked ? "解锁位置" : "锁定位置",() => { Tile.Locked=!Tile.Locked; studio.Changed(); Draw(); });
             V.Item(m,"复制组件",() => studio.AddTile(Tile.Copy()));
@@ -126,6 +127,15 @@ namespace DeskForma
         {
             if(!(draftClockHeader ?? Tile.HideClockHeader)) Header(null);
             date=V.Text("",13,ink); date.Margin=new Thickness(2,0,0,1); V.DockBottom(body,date);
+            weatherLine=null;
+            if(Tile.WeatherEnabled && Tile.ClockCity!=null)
+            {
+                weatherLine=V.Text("",13,ink);
+                var weather=V.Button(weatherLine,ClockWeatherSettings,"设置时钟天气",theme.Tint);
+                weather.MinHeight=21;weather.Padding=new Thickness(6,1,6,1);
+                weather.HorizontalAlignment=HorizontalAlignment.Left;
+                weather.Margin=new Thickness(0,3,0,0);V.DockBottom(body,weather);
+            }
             time=V.Text("",62,ink); time.FontFamily=V.Display; time.VerticalAlignment=VerticalAlignment.Bottom;
             body.Children.Add(time);UpdateTime(DateTime.Now,true);
         }
@@ -136,6 +146,7 @@ namespace DeskForma
             if(Tile.Kind==Kind.Clock && minute)
             {
                 time.Text=now.ToString("HH:mm");date.Text=now.ToString("M 月 d 日    dddd",Chinese);
+                if(Window.IsVisible || weatherLine!=null) UpdateClockWeather(now);
             }
             if(Tile.Kind==Kind.Focus && remaining!=null)
             {
@@ -244,13 +255,13 @@ namespace DeskForma
                 var label=Center(n.ToString(),12,today ? theme.OnAccent : ink);
                 if(has) {label.TextDecorations=TextDecorations.Underline;label.FontWeight=FontWeights.Bold;}
                 var stack=new StackPanel();stack.Children.Add(label);
-                if(lunar.ShortLabel.Length>0) stack.Children.Add(Center(lunar.ShortLabel,9,today ? theme.OnAccent :
+                if(Tile.ShowCalendarLunar && lunar.ShortLabel.Length>0) stack.Children.Add(Center(lunar.ShortLabel,9,today ? theme.OnAccent :
                     lunar.Festival.Length>0 ? theme.Accent : muted));
                 var b=V.Button(new Viewbox {Child=stack,StretchDirection=StretchDirection.DownOnly},() => {
                     var viewed=studio.Day(selected);
                     month=new DateTime(viewed.Year,viewed.Month,1);Draw();
-                },selected.ToString("M 月 d 日")+"  "+lunar.Description+
-                    (lunar.Festival.Length>0 ? " · "+lunar.Festival : "")+(has ? " · 有日程或待办" : ""),
+                },selected.ToString("M 月 d 日")+"  "+(Tile.ShowCalendarLunar ? lunar.Description+
+                    (lunar.Festival.Length>0 ? " · "+lunar.Festival : "") : "")+(has ? " · 有日程或待办" : ""),
                     today ? theme.Accent : "#00000000",theme.Tint);
                 b.MinHeight=0;b.Padding=new Thickness(1,0,1,0);grid.Children.Add(b);
             }

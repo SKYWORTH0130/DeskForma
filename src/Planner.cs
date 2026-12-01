@@ -41,11 +41,12 @@ namespace DeskForma
         public DateTime Day(DateTime day)
         {
             StackPanel body;
-            var win=V.Dialog("日期详情",454,460,out body);
+            var win=V.Dialog("日期详情",470,620,out body);
             var summary=new StackPanel();
             var solar=V.Text("",22,V.Ink);solar.FontWeight=FontWeights.SemiBold;summary.Children.Add(solar);
             var lunar=V.Text("",13,V.Soft);lunar.Margin=new Thickness(0,4,0,0);summary.Children.Add(lunar);
             var festival=V.Text("",13,V.Accent);festival.Margin=new Thickness(0,3,0,0);summary.Children.Add(festival);
+            var termToday=V.Text("",13,V.Accent);termToday.Margin=new Thickness(0,3,0,0);summary.Children.Add(termToday);
             var nav=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,10,0,8)};
             var rows=new StackPanel();body.Children.Add(rows);
             Action refresh=null;
@@ -54,6 +55,7 @@ namespace DeskForma
             TimeFields.Preset(nav,"后一天",()=>{if(day.Date<DateTime.MaxValue.Date) day=day.AddDays(1);refresh();});
             body.Children.Insert(0,nav);
             body.Children.Insert(0,V.Box(summary,V.Quiet,12,13));
+            var upcoming=new StackPanel {Margin=new Thickness(0,10,0,3)};
             refresh=delegate {
                 var details=LunarDate.For(day);
                 solar.Text=day.ToString("yyyy 年 M 月 d 日  dddd",System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
@@ -61,6 +63,9 @@ namespace DeskForma
                 lunar.Visibility=lunar.Text.Length>0 ? Visibility.Visible : Visibility.Collapsed;
                 festival.Text=details.Festival;
                 festival.Visibility=festival.Text.Length>0 ? Visibility.Visible : Visibility.Collapsed;
+                var term=CalendarHighlights.SolarTerms(day.Year).FirstOrDefault(t=>t.Date==day.Date);
+                termToday.Text=term==null ? "" : "节气 · "+term.Name;
+                termToday.Visibility=term==null ? Visibility.Collapsed : Visibility.Visible;
                 rows.Children.Clear();
                 var entries=State.Events.Where(e=>e.Day.Date==day.Date).OrderBy(e=>e.Minute).ToArray();
                 var due=State.Tasks.Where(t=>t.Due==day.Date).OrderBy(t=>t.Done).ToList();
@@ -89,8 +94,43 @@ namespace DeskForma
             body.Children.Add(V.LineButton("＋ 添加日程",() => {
                 var item=new Agenda {Day=day.Date};
                 if(EditEvent(item)) {State.Events.Add(item);Changed();Pulse();refresh();}
-            }));refresh();win.ShowDialog();Refresh(Kind.Calendar);
+            }));
+            var upcomingTitle=V.Text("节日倒计时",15,V.Ink);upcomingTitle.FontWeight=FontWeights.SemiBold;
+            upcoming.Children.Add(upcomingTitle);
+            var today=DateTime.Today;
+            foreach(var highlight in CalendarHighlights.UpcomingFestivals(today))
+            {
+                var item=highlight;
+                var row=V.Button(V.Text(item.Name+"   "+item.Date.ToString("M/d")+"   "+item.Distance(today),13,V.Ink),
+                    ()=>{day=item.Date;refresh();},"查看"+item.Name,V.Quiet);
+                row.HorizontalContentAlignment=HorizontalAlignment.Left;row.Margin=new Thickness(0,4,0,0);
+                upcoming.Children.Add(row);
+            }
+            var next=CalendarHighlights.NextTerm(today);
+            if(next!=null)
+            {
+                var nextRow=V.Button(V.Text("下一节气   "+next.Name+"   "+next.Date.ToString("M/d")+"   "+next.Distance(today),13,V.Accent),
+                    ()=>{day=next.Date;refresh();},"查看下一节气");
+                nextRow.HorizontalContentAlignment=HorizontalAlignment.Left;nextRow.Margin=new Thickness(0,5,0,0);
+                upcoming.Children.Add(nextRow);
+            }
+            var termsLink=V.LineButton("查看所选年份的二十四节气",()=>ShowSolarTerms(day.Year));
+            upcoming.Children.Add(termsLink);body.Children.Add(upcoming);
+            refresh();win.ShowDialog();Refresh(Kind.Calendar);
             return day;
+        }
+        void ShowSolarTerms(int year)
+        {
+            StackPanel panel;
+            var win=V.Dialog(year+" 年节气",390,520,out panel);
+            var terms=CalendarHighlights.SolarTerms(year).ToArray();
+            if(terms.Length==0) panel.Children.Add(V.Text("内置节气数据覆盖 2026–2028 年。",14,V.Soft));
+            foreach(var term in terms)
+            {
+                var label=V.Text(term.Date.ToString("M 月 d 日")+"     "+term.Name,14,V.Ink);
+                label.Margin=new Thickness(8,6,8,6);panel.Children.Add(label);
+            }
+            win.ShowDialog();
         }
         bool EditEvent(Agenda item)
         {

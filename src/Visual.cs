@@ -382,26 +382,61 @@ namespace DeskForma
     sealed class Orbit : FrameworkElement
     {
         readonly Color accent;
+        bool isDay;
+        string sky;
         public Orbit(string color) { accent=(Color)ColorConverter.ConvertFromString(color); }
+        public void SetSky(bool day,string condition)
+        {
+            if(isDay==day && sky==condition) return;
+            isDay=day;sky=condition;InvalidateVisual();
+        }
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 0 || h <= 0) return;
             dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h), 19,19));
             dc.PushTransform(new ScaleTransform(w / 264, h / 208));
-            var glow=new RadialGradientBrush(Color.FromArgb(84,accent.R,accent.G,accent.B),Color.FromArgb(0,accent.R,accent.G,accent.B));
+            bool wet=sky=="雨" || sky=="雷雨", snow=sky=="雪", cloudy=wet || snow || sky=="多云" || sky=="阴" || sky=="雾";
+            Color tint=sky==null ? accent : isDay && !cloudy ? Color.FromRgb(244,176,100) :
+                cloudy ? Color.FromRgb(137,193,227) : Color.FromRgb(154,155,234);
+            var glow=new RadialGradientBrush(Color.FromArgb(84,tint.R,tint.G,tint.B),Color.FromArgb(0,tint.R,tint.G,tint.B));
             glow.Center=new Point(.71,.42);glow.GradientOrigin=glow.Center;glow.RadiusX=.58;glow.RadiusY=.69;
             dc.DrawRectangle(glow,null,new Rect(0,0,264,208));
             dc.PushTransform(new RotateTransform(-27,204,92));
             for(int ring=0;ring<6;ring++)
             {
-                dc.DrawEllipse(null,new Pen(new SolidColorBrush(Color.FromArgb((byte)(ring==2 ? 146 : 62),accent.R,accent.G,accent.B)),.85),
+                dc.DrawEllipse(null,new Pen(new SolidColorBrush(Color.FromArgb((byte)(ring==2 ? 146 : 62),tint.R,tint.G,tint.B)),.85),
                     new Point(204,92),34+ring*14,17+ring*10);
             }
-            var ink=new SolidColorBrush(accent);
+            var ink=new SolidColorBrush(tint);
             dc.DrawEllipse(ink,null,new Point(236,76),5,5);
             dc.DrawEllipse(ink,null,new Point(148,98),2,2);
             dc.Pop();
+            if(sky!=null)
+            {
+                var skyInk=new SolidColorBrush(Color.FromArgb(172,tint.R,tint.G,tint.B));
+                if(!cloudy && isDay) dc.DrawEllipse(skyInk,null,new Point(211,58),15,15);
+                if(!cloudy && !isDay)
+                {
+                    var moon=new CombinedGeometry(GeometryCombineMode.Exclude,
+                        new EllipseGeometry(new Point(211,58),16,16),new EllipseGeometry(new Point(217,52),14,14));
+                    dc.DrawGeometry(skyInk,null,moon);
+                    dc.DrawEllipse(skyInk,null,new Point(233,38),2,2);
+                    dc.DrawEllipse(skyInk,null,new Point(184,45),1.5,1.5);
+                }
+                if(cloudy)
+                {
+                    var cloud=new CombinedGeometry(GeometryCombineMode.Union,new EllipseGeometry(new Point(213,59),15,13),
+                        new EllipseGeometry(new Point(204,66),24,10));
+                    dc.DrawGeometry(skyInk,null,cloud);
+                    for(int i=0;i<4 && (wet || snow);i++)
+                    {
+                        double x=188+i*10;
+                        if(wet) dc.DrawLine(new Pen(skyInk,1.5),new Point(x+3,81),new Point(x,89));
+                        else dc.DrawEllipse(skyInk,null,new Point(x,86),1.6,1.6);
+                    }
+                }
+            }
             dc.Pop(); dc.Pop();
         }
     }

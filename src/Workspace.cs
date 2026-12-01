@@ -32,6 +32,8 @@ namespace DeskForma
         public double X, Y, Width = 264, Height = 208;
         public bool Locked, Alternate, CustomOpacity;
         public bool HideClockHeader, HideClockArt, HideEntryNames;
+        public bool ShowCalendarLunar, WeatherEnabled;
+        public WeatherCity ClockCity;
         public ThemeId Theme;
         public AlarmState Alarm;
         public int Opacity = 96;
@@ -58,6 +60,7 @@ namespace DeskForma
         {
             var copy = (Tile)MemberwiseClone();
             copy.Entries = Entries.Select(e => new Entry(e.Name, e.Target)).ToList();
+            if(ClockCity!=null) copy.ClockCity=new WeatherCity {Name=ClockCity.Name,Latitude=ClockCity.Latitude,Longitude=ClockCity.Longitude};
             if (Alarm != null) copy.Alarm = Alarm.CopySettings();
             return copy;
         }
@@ -130,7 +133,7 @@ namespace DeskForma
 
     public class Workspace
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
         public int Version = CurrentVersion, Active;
         public bool Muted;
         public bool AlwaysShowToolbar;

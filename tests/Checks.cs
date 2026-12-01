@@ -76,7 +76,7 @@ namespace DeskForma
             Check(old.Tasks.Single().Text=="准备提案" && recovered.Notice.Length>0,"Corrupt primary recovers previous snapshot");
             recovered.Save(old);Check(Directory.GetFiles(folder,"*.damaged-*").Length==1 && File.Exists(Path.Combine(folder,"workspace.xml.bak")),"Recovery retains corrupt original and healthy backup");
             var path=Path.Combine(folder,"workspace.xml");
-            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>4</Version>","<Version>5</Version>"));
+            File.WriteAllText(path,File.ReadAllText(path).Replace("<Version>5</Version>","<Version>6</Version>"));
             bool newer=false;try{store.Load();}catch(NotSupportedException){newer=true;}
             Check(newer,"Newer data version is protected");
             Check(Launcher.Web("https://example.com") && !Launcher.Web("javascript:alert(1)"),"Web entries accept HTTP(S)");
@@ -149,6 +149,14 @@ namespace DeskForma
             var leap=LunarDate.For(new DateTime(2025,7,25));
             Check(leap.Month=="闰六月" && leap.Day=="初一" && LunarDate.For(new DateTime(1800,1,1)).Description=="",
                 "Lunar month numbers account for leap months and dates outside the supported range");
+            var december=new DateTime(2026,12,1);
+            Check(CalendarHighlights.NextTerm(december).Name=="大雪" &&
+                CalendarHighlights.NextTerm(december).Date==new DateTime(2026,12,7) &&
+                CalendarHighlights.UpcomingFestivals(december).First().Distance(december)=="还有 31 天",
+                "Solar terms and festival countdowns use calendar dates across the year boundary");
+            var forecast=WeatherService.ParseWeather("{\"current\":{\"temperature_2m\":24.4,\"weather_code\":61,\"is_day\":0},\"daily\":{\"temperature_2m_max\":[26],\"temperature_2m_min\":[20]}}");
+            Check(forecast.Condition=="雨" && !forecast.Day && forecast.Degrees=="24°" && forecast.High==26,
+                "Forecast parsing preserves weather, day/night, and daily range");
             TestShortcutIcons(folder);
             File.WriteAllText(path,"<Workspace><Version>1</Version><Layouts><Layout><Name>旧版</Name><Tiles><Tile><Kind>Clock</Kind><Alternate>true</Alternate></Tile></Tiles></Layout></Layouts></Workspace>");
             var migrated=store.Load();
@@ -243,7 +251,9 @@ namespace DeskForma
             folderTile.Include(target);folderTile.Include(target);
             Check(folderTile.Entries.Count(e=>e.Target==target)==1 && File.ReadAllText(target)=="keep this file","Folder references deduplicate without modifying the original");
             folderTile.Entries.RemoveAt(folderTile.Entries.Count-1);
-            TestCalendar(app,windows.Single(w=>w.Title.EndsWith("日历")));
+            var monthCard=windows.Single(w=>w.Title.EndsWith("日历"));
+            TestCalendar(app,studio,monthCard);
+            TestWeatherClock(studio);
             for(int i=1;i<=12;i++) folderTile.Entries.Add(new Entry("演示入口 "+i,"https://example.com/"+i));
             studio.Refresh(Kind.Folder);Pump(120);
             var folderWindow=windows.Single(w=>w.Title.EndsWith("常用工具"));
@@ -361,12 +371,18 @@ namespace DeskForma
             Check(studio.Editing,"Holding a card enters edit mode through the normal path");
             Pump(120);
         }
-        static void TestCalendar(Application app,Window widget)
+        static void TestCalendar(Application app,Studio studio,Window widget)
         {
             Pump(80);
             var today=DateTime.Today;
             var button=Find<Button>(widget).Single(b=> (b.ToolTip as string ?? "").StartsWith(today.ToString("M 月 d 日")+"  "));
+            Check(!Find<TextBlock>(button).Any(t=>t.Text==LunarDate.For(today).ShortLabel),"Desktop calendar defaults to a clean Gregorian grid");
+            var calendar=studio.State.Current.Tiles.Single(t=>t.Kind==Kind.Calendar);
+            calendar.ShowCalendarLunar=true;studio.Refresh(Kind.Calendar);Pump(80);
+            button=Find<Button>(widget).Single(b=> (b.ToolTip as string ?? "").StartsWith(today.ToString("M 月 d 日")+"  "));
             Check(Find<TextBlock>(button).Any(t=>t.Text==LunarDate.For(today).ShortLabel),"Month cells include their lunar labels");
+            calendar.ShowCalendarLunar=false;studio.Refresh(Kind.Calendar);Pump(80);
+            button=Find<Button>(widget).Single(b=> (b.ToolTip as string ?? "").StartsWith(today.ToString("M 月 d 日")+"  "));
             RecordWindow(widget,"calendar-preview.png");
             Exception trouble=null;
             var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(190)};
@@ -377,6 +393,9 @@ namespace DeskForma
                 try
                 {
                     Check(Find<TextBlock>(dialog).Any(t=>t.Text==LunarDate.For(today).Description),"Date details show the full lunar date");
+                    Check(Find<TextBlock>(dialog).Any(t=>t.Text=="节日倒计时") &&
+                        Find<Button>(dialog).Any(b=>Equals(b.ToolTip,"查看所选年份的二十四节气")),
+                        "Calendar details offer festival countdowns and the annual solar-term view");
                     var next=Find<Button>(dialog).Single(b=>Equals(b.ToolTip,"后一天"));
                     next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(70);
                     Check(Find<TextBlock>(dialog).Any(t=>t.Text==LunarDate.For(today.AddDays(1)).Description),"Date details can navigate to the next day");
@@ -388,6 +407,20 @@ namespace DeskForma
             timer.Start();
             try {button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));} finally {timer.Stop();}
             if(trouble!=null) throw trouble;
+        }
+        static void TestWeatherClock(Studio studio)
+        {
+            var tile=Tile.New(Kind.Clock,0,0);
+            tile.WeatherEnabled=true;
+            tile.ClockCity=new WeatherCity {Name="深圳",Latitude=22.54,Longitude=114.06};
+            var widget=new TileWindow(studio,tile);
+            widget.Window.Show();
+            widget.ShowClockWeather(new WeatherReading {Temperature=24,Low=20,High=26,Code=61,Day=false,FetchedUtc=DateTime.UtcNow},DateTime.Now);
+            Pump(90);
+            Check(Find<TextBlock>(widget.Window).Any(t=>t.Text=="深圳  24°  雨  20°–26°"),
+                "Weather is shown on the clock card alongside the time");
+            RecordWindow(widget.Window,"weather-clock-preview.png");
+            widget.Window.Close();
         }
         static void TestFolderGallery(Application app,Window widget,Tile folder)
         {

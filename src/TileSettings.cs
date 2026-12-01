@@ -57,7 +57,13 @@ namespace DeskForma
             var hideClock=SettingToggle("隐藏时钟标题和图标",Tile.HideClockHeader);
             var hideArt=SettingToggle("隐藏轨道装饰",Tile.HideClockArt);
             var hideNames=SettingToggle("隐藏文件夹图标名称",Tile.HideEntryNames);
-            if(Tile.Kind==Kind.Clock) {panel.Children.Add(hideClock);panel.Children.Add(hideArt);}
+            var showLunar=SettingToggle("在桌面月历显示农历与节日",Tile.ShowCalendarLunar);
+            if(Tile.Kind==Kind.Clock)
+            {
+                panel.Children.Add(hideClock);panel.Children.Add(hideArt);
+                panel.Children.Add(V.LineButton("天气设置…",ClockWeatherSettings));
+            }
+            if(Tile.Kind==Kind.Calendar) panel.Children.Add(showLunar);
             if(Tile.Kind==Kind.Folder) panel.Children.Add(hideNames);
 
             DeskTheme previous=null;
@@ -101,6 +107,7 @@ namespace DeskForma
                 Tile.Locked=locked.IsChecked==true;Window.Title="桌构 · "+Tile.Title;
                 Tile.HideClockHeader=hideClock.IsChecked==true;Tile.HideClockArt=hideArt.IsChecked==true;
                 Tile.HideEntryNames=hideNames.IsChecked==true;
+                Tile.ShowCalendarLunar=showLunar.IsChecked==true;
                 studio.Changed();dialog.DialogResult=true;
             },true);
             save.IsDefault=true;actions.Children.Add(save);
