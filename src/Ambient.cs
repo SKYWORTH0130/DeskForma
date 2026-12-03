@@ -101,14 +101,26 @@ namespace DeskForma
         Action refreshAmbientNotices;
         Action<DateTime> ambientFocus,ambientWeather;
         readonly List<Action<DateTime>> ambientUpdates=new List<Action<DateTime>>();
-        readonly List<Tuple<DateTime,string>> recentNotices=new List<Tuple<DateTime,string>>();
+        sealed class AmbientNotice
+        {
+            public DateTime CreatedUtc;
+            public string Message;
+            public Func<bool> IsRelevant;
+        }
+        readonly List<AmbientNotice> recentNotices=new List<AmbientNotice>();
         static readonly CultureInfo AmbientCulture=CultureInfo.GetCultureInfo("zh-CN");
 
-        void RecordNotice(string message)
+        void RecordNotice(string message,Func<bool> isRelevant=null)
         {
-            recentNotices.Insert(0,Tuple.Create(DateTime.Now,message));
+            recentNotices.Insert(0,new AmbientNotice {CreatedUtc=DateTime.UtcNow,Message=message,IsRelevant=isRelevant});
             if(recentNotices.Count>8) recentNotices.RemoveAt(recentNotices.Count-1);
             if(refreshAmbientNotices!=null) refreshAmbientNotices();
+        }
+        void PruneNotices(DateTime utc)
+        {
+            if(recentNotices.RemoveAll(notice=>utc-notice.CreatedUtc>=TimeSpan.FromMinutes(5) ||
+                (notice.IsRelevant!=null && !notice.IsRelevant()))>0 && refreshAmbientNotices!=null)
+                refreshAmbientNotices();
         }
         void UpdateAmbient(DateTime now)
         {
@@ -128,6 +140,7 @@ namespace DeskForma
         internal void OpenAmbient(List<OpenApp> apps,AmbientOptions preview=null)
         {
             if(ambient!=null) return;
+            PruneNotices(DateTime.UtcNow);
             var options=preview ?? State.AmbientLayout;
             var window=new Window {Title="DeskForma · 全屏息屏界面",WindowStyle=WindowStyle.None,
                 ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,Background=V.Brush("#050609"),
@@ -197,9 +210,9 @@ namespace DeskForma
                     content.Children.Clear();
                     foreach(var notice in recentNotices.Take(3))
                     {
-                        var lines=notice.Item2.Replace(Environment.NewLine," · ");
+                        var lines=notice.Message.Replace(Environment.NewLine," · ");
                         var row=new DockPanel();
-                        var time=AmbientLabel(notice.Item1.ToString("HH:mm"),12,true);time.Margin=new Thickness(9,0,0,0);
+                        var time=AmbientLabel(notice.CreatedUtc.ToLocalTime().ToString("HH:mm"),12,true);time.Margin=new Thickness(9,0,0,0);
                         DockPanel.SetDock(time,Dock.Right);row.Children.Add(time);
                         row.Children.Add(AmbientLabel(lines,14));
                         var message=V.Box(row,"#151E2B",8,8);message.Margin=new Thickness(0,0,0,4);

@@ -37,7 +37,7 @@ namespace DeskForma
         public static Grid Search(string hint,out TextBox input,string symbol="\uE721")
         {
             var grid=new Grid();
-            var field=V.Input("");input=field;field.Height=35;field.Padding=new Thickness(31,5,8,5);
+            var field=V.Input("");input=field;field.MinHeight=36;field.Padding=new Thickness(32,0,9,0);
             field.VerticalContentAlignment=VerticalAlignment.Center;
             System.Windows.Automation.AutomationProperties.SetName(field,hint);
             grid.Children.Add(field);
@@ -45,7 +45,10 @@ namespace DeskForma
             icon.HorizontalAlignment=HorizontalAlignment.Left;icon.IsHitTestVisible=false;grid.Children.Add(icon);
             var prompt=V.Text(hint,13,V.Soft);prompt.Margin=new Thickness(32,0,9,0);
             prompt.IsHitTestVisible=false;grid.Children.Add(prompt);
-            field.TextChanged+=delegate {prompt.Visibility=field.Text.Length==0 ? Visibility.Visible : Visibility.Collapsed;};
+            Action updatePrompt=()=>prompt.Visibility=field.Text.Length==0 && !field.IsKeyboardFocusWithin
+                ? Visibility.Visible : Visibility.Collapsed;
+            field.TextChanged+=delegate {updatePrompt();};
+            field.IsKeyboardFocusWithinChanged+=delegate {updatePrompt();};
             return grid;
         }
         public static CheckBox Check(string label,bool on)

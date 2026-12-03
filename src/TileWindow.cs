@@ -275,6 +275,7 @@ namespace DeskForma
             var field=V.Input(text,true);field.Background=Brushes.Transparent;field.Foreground=V.Brush(ink);
             field.CaretBrush=V.Brush(ink);field.BorderThickness=new Thickness(0);field.Padding=new Thickness(0,3,2,0);
             field.VerticalAlignment=VerticalAlignment.Stretch;field.ToolTip="直接输入便签";
+            V.CompactScrollbars(field,theme);
             var prompt=V.Text("记下此刻的想法…",15,muted);prompt.VerticalAlignment=VerticalAlignment.Top;prompt.Margin=new Thickness(2,4,0,0);prompt.IsHitTestVisible=false;
             prompt.Visibility=String.IsNullOrEmpty(text) ? Visibility.Visible : Visibility.Collapsed;
             bool pending=false;

@@ -134,7 +134,7 @@ namespace DeskForma
             DockPanel.SetDock(child, Dock.Bottom); dock.Children.Add(child);
         }
         static ControlTemplate compactScrollbar;
-        public static void CompactScrollbars(ScrollViewer container,DeskTheme theme)
+        public static void CompactScrollbars(FrameworkElement container,DeskTheme theme)
         {
             if(compactScrollbar==null) compactScrollbar=Template<ControlTemplate>(@"<ControlTemplate TargetType='ScrollBar'>
                 <Border Background='Transparent' Padding='1,2'>
@@ -222,7 +222,8 @@ namespace DeskForma
             if(input==null) input=Template<ControlTemplate>(@"<ControlTemplate TargetType='TextBox'>
                 <Border x:Name='Frame' CornerRadius='9' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
                     BorderThickness='{TemplateBinding BorderThickness}'>
-                    <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' Focusable='False'/>
+                    <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' Focusable='False'
+                        VerticalAlignment='{TemplateBinding VerticalContentAlignment}'/>
                 </Border><ControlTemplate.Triggers>
                     <MultiTrigger><MultiTrigger.Conditions><Condition Property='IsKeyboardFocusWithin' Value='True'/>
                     <Condition Property='Tag' Value='Field'/></MultiTrigger.Conditions>
@@ -231,6 +232,7 @@ namespace DeskForma
             return new TextBox { Text = value, AcceptsReturn = lines, TextWrapping = lines ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 FontFamily = UI, FontSize = 15, Padding = new Thickness(11,8,11,8), Background = Brush("#FFFFFF"), Foreground = Brush(Ink),
                 BorderBrush = Brush(Line), BorderThickness = new Thickness(1), Template=input, Tag="Field",
+                VerticalContentAlignment = lines ? VerticalAlignment.Stretch : VerticalAlignment.Center,
                 VerticalScrollBarVisibility = lines ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden };
         }
         public static Window Dialog(string title, double width, double height, out StackPanel body)

@@ -122,7 +122,7 @@ namespace DeskForma
                 }
             }
         }
-        public void Changed() { dirty = true; save.Stop(); save.Start(); }
+        public void Changed() { dirty = true; save.Stop(); save.Start(); PruneNotices(DateTime.UtcNow); }
         internal bool SaveNow() {save.Stop();return Flush();}
         bool Flush()
         {
@@ -404,18 +404,23 @@ namespace DeskForma
             if (quitting) return;
             var now = DateTime.Now;
             var utc = now.ToUniversalTime();
+            PruneNotices(utc);
             var reminders = State.TakeReminders(utc);
             if (reminders.Count > 0)
             {
                 Tell(String.Join(Environment.NewLine,reminders.Take(3).Select(e => (e.EveryYear ? e.LastNotifiedDay : e.Day).ToString("M/d") + "  " + e.Text))
-                    + (reminders.Count > 3 ? " 等 " + reminders.Count + " 项日程" : ""),true);
+                    + (reminders.Count > 3 ? " 等 " + reminders.Count + " 项日程" : ""));
+                foreach(var reminder in reminders.Take(3))
+                    RecordNotice(reminder.Text,()=>State.Events.Contains(reminder));
                 Changed();
             }
             var taskReminders=State.TakeTaskReminders(utc);
             if(taskReminders.Count>0)
             {
                 Tell("待办提醒 · "+String.Join("、",taskReminders.Take(3).Select(t=>t.Text))
-                    +(taskReminders.Count>3 ? " 等 "+taskReminders.Count+" 项" : ""),true);
+                    +(taskReminders.Count>3 ? " 等 "+taskReminders.Count+" 项" : ""));
+                foreach(var reminder in taskReminders.Take(3))
+                    RecordNotice("待办提醒 · "+reminder.Text,()=>State.Tasks.Contains(reminder) && !reminder.Done);
                 Changed();
             }
             if (State.FinishFocus(utc))
@@ -432,12 +437,23 @@ namespace DeskForma
             foreach (var tile in State.Alarms)
             {
                 var alarm=tile.Alarm;
-                if (alarm.FinishTimer(utc)) alerts.Add(tile.Title+" · 倒计时结束");
+                if (alarm.FinishTimer(utc))
+                {
+                    var message=tile.Title+" · 倒计时结束";
+                    alerts.Add(message);
+                    if(alerts.Count<=3) RecordNotice(message,()=>State.Alarms.Contains(tile) && alarm.TimerEndUtc==DateTime.MinValue);
+                }
                 if (alarm.TimerEndUtc!=DateTime.MinValue) next=Math.Min(next,(alarm.TimerEndUtc-utc).TotalSeconds);
                 foreach(var entry in alarm.Entries)
                 {
                     if(entry.Finish(utc,TimeZoneInfo.Local))
-                        alerts.Add((String.IsNullOrWhiteSpace(entry.Note) ? tile.Title : entry.Note)+" · "+entry.TimeLabel+" 闹钟");
+                    {
+                        var message=(String.IsNullOrWhiteSpace(entry.Note) ? tile.Title : entry.Note)+" · "+entry.TimeLabel+" 闹钟";
+                        alerts.Add(message);
+                        var nextRing=entry.EndUtc;
+                        if(alerts.Count<=3) RecordNotice(message,()=>State.Alarms.Contains(tile) &&
+                            alarm.Entries.Contains(entry) && entry.EndUtc==nextRing);
+                    }
                     if(entry.Enabled) next=Math.Min(next,(entry.EndUtc-utc).TotalSeconds);
                 }
             }
@@ -445,7 +461,6 @@ namespace DeskForma
             {
                 Changed();
                 System.Media.SystemSounds.Exclamation.Play();
-                foreach(var alert in alerts.Take(3)) RecordNotice(alert);
                 if (tray!=null) tray.ShowBalloonTip(5000,"DeskForma · 计时提醒",String.Join(Environment.NewLine,alerts.Take(3)),Forms.ToolTipIcon.Info);
                 foreach(var tile in tiles.Where(w=>w.Tile.Kind==Kind.Alarm)) tile.UpdateTime(now,false);
             }
