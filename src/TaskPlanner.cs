@@ -46,8 +46,10 @@ namespace DeskForma
             V.Pop(menu);
         }
 
+        Window tasksPage;
         internal void OpenTasks(Todo selected=null)
         {
+            if(tasksPage!=null) {tasksPage.Activate();return;}
             Grid canvas;
             var window=V.PlannerWindow("待办清单",934,680,out canvas);
             var page=new DockPanel();
@@ -124,7 +126,9 @@ namespace DeskForma
                 RenderTask(details,selected,redraw);
             };
             search.TextChanged+=delegate {redraw();};
-            redraw();window.ShowDialog();
+            tasksPage=window;
+            window.Closed+=delegate {tasksPage=null;};
+            redraw();V.ShowPage(window);
         }
 
         static bool InView(Todo task,TaskView view)

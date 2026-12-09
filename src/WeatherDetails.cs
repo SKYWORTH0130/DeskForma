@@ -9,8 +9,10 @@ namespace DeskForma
 {
     sealed partial class TileWindow
     {
+        Window weatherPage;
         void ShowWeatherForecast()
         {
+            if(weatherPage!=null) {weatherPage.Activate();return;}
             StackPanel panel;
             var dialog=V.Dialog("天气预报",476,650,out panel);
             var header=new DockPanel {Margin=new Thickness(0,0,0,10)};
@@ -78,8 +80,12 @@ namespace DeskForma
                 bool stale=failed || DateTime.UtcNow-reading.FetchedUtc>TimeSpan.FromMinutes(40);
                 Caption(details,(stale ? "缓存 · " : "")+"Open-Meteo · 更新于 "+reading.FetchedUtc.ToLocalTime().ToString("HH:mm"),false);
             };
-            try {UpdateClockWeather(DateTime.Now);dialog.ShowDialog();}
-            finally {refreshWeatherDetails=null;}
+            weatherPage=dialog;
+            EventHandler closePage=(s,e)=>dialog.Close();
+            Window.Closed+=closePage;
+            dialog.Closed+=delegate {Window.Closed-=closePage;refreshWeatherDetails=null;weatherPage=null;};
+            UpdateClockWeather(DateTime.Now);
+            V.ShowPage(dialog);
         }
         static string Number(double? value,string unit) {return value.HasValue ? value.Value.ToString("0")+unit : "—";}
         static string FormatTime(string value,string format)

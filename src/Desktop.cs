@@ -99,15 +99,20 @@ namespace DeskForma
             var ours = new HashSet<IntPtr>(surfaces.Select(w => new WindowInteropHelper(w).Handle));
             IntPtr previous = IntPtr.Zero;
             bool found = false;
+            bool foregroundPassed = false;
             EnumWindows(delegate(IntPtr w, IntPtr p) {
                 if (!IsWindowVisible(w) || ours.Contains(w)) return true;
                 string name = Class(w);
                 if ((name == "WorkerW" || name == "Progman") && FindWindowEx(w,IntPtr.Zero,"SHELLDLL_DefView",null) != IntPtr.Zero)
                 { found = true; return false; }
                 if ((GetWindowLong(w,-20) & 8) == 0) previous = w;
+                if(w==fg) foregroundPassed=true;
                 return true;
             }, IntPtr.Zero);
             if (!found) previous = DesktopVisible ? IntPtr.Zero : new IntPtr(1);
+            if (found && !DesktopVisible && !foregroundPassed)
+                previous = fg!=IntPtr.Zero && IsWindowVisible(fg) && (GetWindowLong(fg,-20)&8)==0
+                    ? fg : new IntPtr(1);
             foreach (var window in surfaces)
             {
                 if (DesktopVisible && window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;

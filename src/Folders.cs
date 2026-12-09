@@ -330,8 +330,10 @@ namespace DeskForma
             });
             V.Pop(menu);
         }
+        Window folderPage;
         void ManageFolder()
         {
+            if(folderPage!=null) {folderPage.Activate();return;}
             StackPanel panel;
             var win=V.Dialog(Tile.Title,534,450,out panel);
             var bar=new DockPanel {Margin=new Thickness(0,0,0,9)};
@@ -373,7 +375,11 @@ namespace DeskForma
             InstallFolderDrop(win,()=>{ReloadFolder();refresh();});
             refreshFolderGallery=refresh;
             refresh();
-            try {win.ShowDialog();} finally {galleryIcons.Clear();refreshFolderGallery=null;}
+            folderPage=win;
+            EventHandler closePage=(s,e)=>win.Close();
+            Window.Closed+=closePage;
+            win.Closed+=delegate {Window.Closed-=closePage;galleryIcons.Clear();refreshFolderGallery=null;folderPage=null;};
+            V.ShowPage(win);
         }
         readonly List<Action> galleryIcons=new List<Action>();
     }

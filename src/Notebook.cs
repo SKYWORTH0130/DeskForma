@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,6 +18,13 @@ namespace DeskForma
 
     sealed partial class Studio
     {
+        readonly Dictionary<Tile,Window> notebookPages=new Dictionary<Tile,Window>();
+        internal static string NoteSavedLabel(DateTime updated)
+        {
+            if(updated==DateTime.MinValue) return "本地自动保存";
+            var local=updated.ToLocalTime();
+            return "已保存 · "+local.ToString(local.Date==DateTime.Today ? "HH:mm:ss" : "yyyy/MM/dd HH:mm");
+        }
         internal void NoteToTask(string title,string body)
         {
             var firstLine=body.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -27,6 +35,8 @@ namespace DeskForma
 
         internal void OpenNotebook(Tile tile)
         {
+            Window existing;
+            if(notebookPages.TryGetValue(tile,out existing)) {existing.Activate();return;}
             Grid canvas;
             var window=V.PlannerWindow("我的便签",850,630,out canvas);
             var primary=new Memo {Id="",Title=tile.NoteTitle,Body=tile.Note,Pinned=tile.NotePinned,Updated=tile.NoteUpdated};
@@ -76,7 +86,7 @@ namespace DeskForma
             var bodyLabel=V.Text("正文",14,V.Soft);bodyLabel.Margin=new Thickness(0,10,0,4);V.DockTop(edit,bodyLabel);
 
             var footer=new DockPanel {Margin=new Thickness(0,10,0,0)};
-            var status=V.Text("已保存在本机",13,PlannerLook.Green);
+            var status=V.Text(NoteSavedLabel(current.Updated),13,PlannerLook.Green);
             var actions=V.Actions();actions.Margin=new Thickness(0);
             actions.Children.Add(V.FormButton("转为待办",()=>NoteToTask(current.Title,current.Body),false));
             actions.Children.Add(V.FormButton("保存便签",()=>saveDraft(),true));
@@ -93,12 +103,12 @@ namespace DeskForma
             var onSave=new Action<bool>(success=>{
                 if(!pending) return;
                 pending=!success;
-                status.Text=success ? "已保存在本机" : "保存失败，正在重试";
+                status.Text=success ? NoteSavedLabel(current.Updated) : "保存失败，正在重试";
                 status.Foreground=V.Brush(success ? PlannerLook.Green : PlannerLook.Coral);
                 if(success) {renderList();Refresh(Kind.Note);}
             });
             SaveCompleted+=onSave;
-            window.Closed+=delegate {SaveCompleted-=onSave;};
+            window.Closed+=delegate {SaveCompleted-=onSave;notebookPages.Remove(tile);};
             window.Closing+=(s,e)=>{if(pending && !SaveNow()) e.Cancel=true;};
             window.PreviewKeyDown+=(s,e)=>{
                 if(e.Key==Key.S && (Keyboard.Modifiers&ModifierKeys.Control)!=0)
@@ -106,8 +116,20 @@ namespace DeskForma
             };
 
             loadEditor=()=>{
+                if(current==primary)
+                {
+                    primary.Title=tile.NoteTitle;primary.Body=tile.Note;
+                    primary.Pinned=tile.NotePinned;primary.Updated=tile.NoteUpdated;
+                }
                 loading=true;titleField.Text=current.Title;textField.Text=current.Body;
                 loading=false;renderActions();
+                status.Text=pending ? "正在保存…" : NoteSavedLabel(current.Updated);
+                status.Foreground=V.Brush(pending ? V.Soft : PlannerLook.Green);
+            };
+            window.Activated+=delegate {
+                if(current==primary && primary.Updated!=tile.NoteUpdated ||
+                    current!=primary && (titleField.Text!=current.Title || textField.Text!=current.Body))
+                {loadEditor();renderList();}
             };
             persistDraft=()=>{
                 if(loading) return;
@@ -120,7 +142,7 @@ namespace DeskForma
                 pending=true;status.Text="正在保存…";status.Foreground=V.Brush(V.Soft);Changed();
             };
             saveDraft=()=>{
-                if(SaveNow()) {status.Text="已保存在本机";status.Foreground=V.Brush(PlannerLook.Green);Refresh(Kind.Note);}
+                if(SaveNow()) {status.Text=NoteSavedLabel(current.Updated);status.Foreground=V.Brush(PlannerLook.Green);Refresh(Kind.Note);}
             };
             renderActions=()=>{
                 pin.Content=V.Text(current.Pinned ? "取消置顶" : "置顶",14,V.Ink);
@@ -146,7 +168,8 @@ namespace DeskForma
                 }
                 if(list.Children.Count==0) list.Children.Add(V.Text("没有匹配的便签",13,V.Soft));
             };
-            loadEditor();renderList();window.ShowDialog();
+            notebookPages.Add(tile,window);
+            loadEditor();renderList();V.ShowPage(window);
         }
     }
 }

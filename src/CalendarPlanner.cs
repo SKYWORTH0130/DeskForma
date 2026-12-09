@@ -13,10 +13,13 @@ namespace DeskForma
         static readonly string[] EventNames={"日程","生日","纪念日","倒数日"};
         static readonly string[] EventColors={PlannerLook.Blue,PlannerLook.Coral,PlannerLook.Gold,PlannerLook.Green};
         static readonly CultureInfo ChineseCalendar=CultureInfo.GetCultureInfo("zh-CN");
+        Window calendarPage;
+        Action<DateTime> selectCalendarDay;
 
         public DateTime Day(DateTime day)
         {
             day=day.Date;
+            if(calendarPage!=null) {selectCalendarDay(day);calendarPage.Activate();return day;}
             var month=new DateTime(day.Year,day.Month,1);
             Grid canvas;
             var window=V.PlannerWindow("日历",970,686,out canvas);
@@ -89,7 +92,10 @@ namespace DeskForma
                 else if(view==1) PaintUpcoming(dayRows,select,redraw);
                 else PaintMilestones(dayRows,select,redraw);
             };
-            redraw();window.ShowDialog();
+            calendarPage=window;
+            selectCalendarDay=date=>{day=date;month=new DateTime(date.Year,date.Month,1);redraw();};
+            window.Closed+=delegate {calendarPage=null;selectCalendarDay=null;};
+            redraw();V.ShowPage(window);
             Refresh(Kind.Calendar);return day;
         }
 

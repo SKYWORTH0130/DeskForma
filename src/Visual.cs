@@ -283,6 +283,13 @@ namespace DeskForma
             dialog.PreviewKeyDown += (s,e)=> {if(e.Key==Key.Escape) {e.Handled=true;dialog.Close();}};
             return dialog;
         }
+        public static void ShowPage(Window window)
+        {
+            window.Owner=null;
+            window.ShowInTaskbar=true;
+            window.WindowStartupLocation=WindowStartupLocation.CenterScreen;
+            window.Show();
+        }
         sealed class DialogMarker {}
         public static Button LineButton(string title, Action action)
         {

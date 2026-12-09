@@ -75,7 +75,8 @@ namespace DeskForma
             catch(System.Security.SecurityException) { }
             V.Item(menu,enabled ? "✓  开机自启动" : "     开机自启动",()=>SetStartup(!enabled));
             V.Item(menu,"GitHub · SKYWORTH0130",()=>OpenGitHub(GitHubProfile));
-            V.Item(menu,"查看新版本 ↗",()=>OpenGitHub(GitHubProfile+"/DeskForma/releases"));
+            var version=Assembly.GetEntryAssembly().GetName().Version.ToString(3);
+            V.Item(menu,"查看新版本 · v"+version+" ↗",()=>OpenGitHub(GitHubProfile+"/DeskForma/releases"));
         }
 
         void SetStartup(bool enabled)

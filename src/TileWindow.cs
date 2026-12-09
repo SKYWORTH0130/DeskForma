@@ -270,7 +270,7 @@ namespace DeskForma
             var header=V.Header(String.IsNullOrWhiteSpace(name) ? Tile.Title : name,Catalog.Symbol(Kind.Note),ink,
                 studio.Editing ? null : open,theme);
             V.DockTop(body,header);
-            var footer=V.Text("本地自动保存",12,muted);V.DockBottom(body,footer);
+            var footer=V.Text(Studio.NoteSavedLabel(memo==null ? Tile.NoteUpdated : memo.Updated),12,muted);V.DockBottom(body,footer);
             var grid=new Grid();
             var field=V.Input(text,true);field.Background=Brushes.Transparent;field.Foreground=V.Brush(ink);
             field.CaretBrush=V.Brush(ink);field.BorderThickness=new Thickness(0);field.Padding=new Thickness(0,3,2,0);
@@ -281,7 +281,7 @@ namespace DeskForma
             bool pending=false;
             Action<bool> saveState=success=>{
                 if(!pending) return;
-                pending=!success;footer.Text=success ? "已保存在本机" : "保存失败 · 将重试";
+                pending=!success;footer.Text=success ? Studio.NoteSavedLabel(memo==null ? Tile.NoteUpdated : memo.Updated) : "保存失败 · 将重试";
             };
             field.Loaded+=delegate {studio.SaveCompleted+=saveState;};
             field.Unloaded+=delegate {studio.SaveCompleted-=saveState;};
